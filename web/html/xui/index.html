@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ .lang }}">
 {{template "head" .}}
 <style>
     @media (min-width: 769px) {
@@ -284,6 +284,7 @@
                     type="sync"
                     style="vertical-align: middle; margin-left: 10px;"
                     :disabled="logModal.loading"
+                    aria-label='{{ i18n "a11y.refresh" }}'
                     @click="openLogs()">
             </a-icon>
         </template>

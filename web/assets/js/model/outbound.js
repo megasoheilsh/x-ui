@@ -339,6 +339,22 @@ class HttpUpgradeStreamSettings extends CommonClass {
     }
 }
 
+// XMUX spreads a client's streams over HTTP connections, for XHTTP, MASQUE
+// and XDRIVE. Fields left empty fall back to the core defaults.
+class Xmux {
+    static toJson(xmux) {
+        if (!xmux) return undefined;
+        return {
+            maxConcurrency: CommonClass.shrinkObject(xmux.maxConcurrency),
+            maxConnections: CommonClass.shrinkObject(xmux.maxConnections),
+            cMaxReuseTimes: CommonClass.shrinkObject(xmux.cMaxReuseTimes),
+            hMaxRequestTimes: CommonClass.shrinkObject(xmux.hMaxRequestTimes),
+            hMaxReusableSecs: CommonClass.shrinkObject(xmux.hMaxReusableSecs),
+            hKeepAlivePeriod: CommonClass.shrinkObject(xmux.hKeepAlivePeriod),
+        };
+    }
+}
+
 class XhttpExtraSettings extends CommonClass {
     constructor({
         headers = [],
@@ -491,7 +507,6 @@ class XhttpExtraSettings extends CommonClass {
                 if (h && h.name) headersMap[h.name] = h.value;
             }
         }
-        const xmux = this.xmux || {};
         return {
             headers: CommonClass.shrinkObject(headersMap),
             xPaddingBytes: CommonClass.shrinkObject(this.xPaddingBytes),
@@ -511,14 +526,7 @@ class XhttpExtraSettings extends CommonClass {
             scMaxEachPostBytes: CommonClass.shrinkObject(this.scMaxEachPostBytes),
             noGRPCHeader: this.noGRPCHeader ? true : undefined,
             scMinPostsIntervalMs: CommonClass.shrinkObject(this.scMinPostsIntervalMs),
-            xmux: !this.xmux ? undefined : {
-                maxConcurrency: CommonClass.shrinkObject(xmux.maxConcurrency),
-                maxConnections: CommonClass.shrinkObject(xmux.maxConnections),
-                cMaxReuseTimes: CommonClass.shrinkObject(xmux.cMaxReuseTimes),
-                hMaxRequestTimes: CommonClass.shrinkObject(xmux.hMaxRequestTimes),
-                hMaxReusableSecs: CommonClass.shrinkObject(xmux.hMaxReusableSecs),
-                hKeepAlivePeriod: CommonClass.shrinkObject(xmux.hKeepAlivePeriod),
-            },
+            xmux: Xmux.toJson(this.xmux),
             downloadSettings: CommonClass.shrinkObject(download),
         };
     }
@@ -861,7 +869,8 @@ class UdpMask extends CommonClass {
     _getDefaultSettings(type, settings = {}) {
         switch (type) {
             case 'salamander':
-                return { password: settings.password || '' };
+                // "packetSize" (Gecko) has no field in the form, keep it as saved
+                return { ...settings, password: settings.password || '' };
             case 'mkcp-legacy':
                 // no header: "value" is the AES-128-GCM password, empty for the
                 // original mKCP format; header "dns": "value" is the domain
@@ -878,12 +887,19 @@ class UdpMask extends CommonClass {
                     remotePorts: settings.remotePorts ?? '',
                 };
             case 'header-custom':
+                // "mode" has no field in the form, keep it as saved
                 return {
+                    ...settings,
                     client: (settings.client || []).map(i => UdpMask.customItemForForm(i)),
                     server: (settings.server || []).map(i => UdpMask.customItemForForm(i)),
                 };
             case 'noise':
-                return { reset: settings.reset ?? 0, noise: (settings.noise || []).map(n => UdpMask.noiseItemForForm(n)) };
+                return {
+                    reset: settings.reset ?? 0,
+                    // a Lua file that plans the noise instead of the items
+                    script: settings.script || '',
+                    noise: (settings.noise || []).map(n => UdpMask.noiseItemForForm(n)),
+                };
             case 'realm':
                 return {
                     url: settings.url || '',
@@ -895,8 +911,7 @@ class UdpMask extends CommonClass {
                         lifetime: settings.portMapping?.lifetime || 0,
                     },
                     // edited as JSON text, see realmToJson
-                    tlsConfig: settings.tlsConfig && typeof settings.tlsConfig === 'object'
-                        ? JSON.stringify(settings.tlsConfig, null, 2) : (settings.tlsConfig || ''),
+                    tlsConfig: UdpMask.jsonText(settings.tlsConfig),
                 };
             case 'sudoku':
                 return {
@@ -913,13 +928,16 @@ class UdpMask extends CommonClass {
     }
 
     // Xray-core v26.10.10 gives each xDNS domain a list of "names" and takes
-    // resolvers as {"addrs": ["udp://host:port", ...]}. Older configs carry
-    // v26.9.30's {"name"} and {"type", "settings": {"addr"}} objects, or plain
-    // strings where a resolver reads "name[:type]+udp://addr". The form keeps
-    // the resolvers as one flat list of addresses.
+    // resolvers as groups of "addrs" ("udp://host:port", "tcp://host:port");
+    // v26.10.21 adds "https://" (DoH) with "worker", "tlsConfig" and
+    // "quicConfig" per group. Older configs carry v26.9.30's {"name"} and
+    // {"type", "settings": {"addr"}} objects, or plain strings where a resolver
+    // reads "name[:type]+udp://addr"; their addresses become one group. The TLS
+    // and QUIC settings are edited as JSON text.
     static xdnsSettings(settings = {}) {
         const domains = UdpMask.xdnsDomains(settings);
         const resolvers = [];
+        const legacy = [];
         const addType = (name, type) => {
             const known = domains.find(d => d.names.includes(name));
             if (!known) domains.push({ names: [name], types: [type] });
@@ -932,14 +950,53 @@ class UdpMask extends CommonClass {
                 if (plus < 0 || !addr.includes('://')) continue;
                 const [name, type] = r.slice(0, plus).split(':');
                 if (name) addType(name, UdpMask.XdnsTypes[(type || 'txt').toUpperCase()] || 16);
-                resolvers.push(addr);
+                legacy.push(addr);
             } else if (Array.isArray(r?.addrs)) {
-                resolvers.push(...r.addrs);
+                resolvers.push(UdpMask.xdnsResolverForForm(r));
             } else if (r?.settings?.addr) {
-                resolvers.push(`${r.type || 'udp'}://${r.settings.addr}`);
+                legacy.push(`${r.type || 'udp'}://${r.settings.addr}`);
             }
         }
+        if (legacy.length > 0) resolvers.unshift(UdpMask.xdnsResolverForForm({ addrs: legacy }));
         return { domains, resolvers, extraPoll: settings.extraPoll ?? 0 };
+    }
+
+    static xdnsResolverForForm(resolver = {}) {
+        return {
+            addrs: [...(resolver.addrs || [])],
+            worker: resolver.worker || 0,
+            tlsConfig: UdpMask.jsonText(resolver.tlsConfig),
+            quicConfig: UdpMask.jsonText(resolver.quicConfig),
+        };
+    }
+
+    static xdnsResolverToJson(resolver = {}) {
+        const out = { addrs: resolver.addrs };
+        if (resolver.worker) out.worker = resolver.worker;
+        const tlsConfig = UdpMask.parseJsonText(resolver.tlsConfig);
+        if (tlsConfig !== undefined) out.tlsConfig = tlsConfig;
+        const quicConfig = UdpMask.parseJsonText(resolver.quicConfig);
+        if (quicConfig !== undefined) out.quicConfig = quicConfig;
+        return out;
+    }
+
+    // Settings objects edited as JSON text: an object is shown indented, and
+    // text that does not parse is passed on as is, so the core reports what is
+    // wrong with it.
+    static jsonText(value) {
+        if (value && typeof value === 'object') return JSON.stringify(value, null, 2);
+        return value || '';
+    }
+
+    static parseJsonText(text) {
+        const value = typeof text === 'string' ? text.trim() : text;
+        if (!value) return undefined;
+        if (typeof value === 'object') return value;
+        try {
+            return JSON.parse(value);
+        } catch (e) {
+            return value;
+        }
     }
 
     static xdnsDomains(settings = {}) {
@@ -970,24 +1027,18 @@ class UdpMask extends CommonClass {
             if (pm.timeout) out.portMapping.timeout = pm.timeout;
             if (pm.lifetime) out.portMapping.lifetime = pm.lifetime;
         }
-        const tls = typeof settings.tlsConfig === 'string' ? settings.tlsConfig.trim() : settings.tlsConfig;
-        if (tls && typeof tls === 'object') {
-            out.tlsConfig = tls;
-        } else if (tls) {
-            try {
-                out.tlsConfig = JSON.parse(tls);
-            } catch (e) {
-                out.tlsConfig = tls;
-            }
-        }
+        const tls = UdpMask.parseJsonText(settings.tlsConfig);
+        if (tls !== undefined) out.tlsConfig = tls;
         return out;
     }
 
     // Saved items keep only what the core reads (see customItemToJson), so the
-    // fields the form edits are filled back in with the form's defaults.
+    // fields the form edits are filled back in with the form's defaults. "kind"
+    // only lives in the form: a fixed "packet" or "rand" random bytes.
     static customItemForForm(item = {}) {
         return {
             ...item,
+            kind: item.kind ?? (Number(item.rand) > 0 ? 'rand' : 'packet'),
             delay: item.delay ?? 0,
             rand: item.rand ?? 0,
             randRange: item.randRange ?? '0-255',
@@ -996,9 +1047,24 @@ class UdpMask extends CommonClass {
         };
     }
 
+    // Switching an item's kind clears what the other kind had, since the core
+    // takes only one of them.
+    static setCustomItemKind(item, kind) {
+        item.kind = kind;
+        if (kind === 'rand') {
+            item.type = 'array';
+            item.packet = [];
+        } else {
+            item.rand = 0;
+            item.randRange = '0-255';
+        }
+    }
+
     static noiseItemForForm(item = {}) {
+        const hasPacket = Array.isArray(item.packet) ? item.packet.length > 0 : (item.packet ?? '') !== '';
         return {
             ...item,
+            kind: item.kind ?? (item.type === 'exp' || hasPacket ? 'packet' : 'rand'),
             rand: item.rand ?? '',
             randRange: item.randRange ?? '0-255',
             type: item.type ?? 'array',
@@ -1008,9 +1074,9 @@ class UdpMask extends CommonClass {
     }
 
     // A Header Custom item is exactly one of: a fixed "packet", "rand" random
-    // bytes, a "reuse"d capture or a "transform". The form keeps an empty packet
-    // and a rand on every item, which the core refuses together, and an "array"
-    // packet typed as "1,2,3" must become a real JSON array.
+    // bytes, a "reuse"d capture or a "transform". Only the fields of the kind
+    // picked in the form are saved, and an "array" packet typed as "1,2,3"
+    // must become a real JSON array.
     static customItemToJson(item = {}) {
         const out = {};
         for (const key of ['capture', 'reuse', 'transform']) {
@@ -1018,44 +1084,59 @@ class UdpMask extends CommonClass {
         }
         const packet = item.packet ?? '';
         const hasPacket = Array.isArray(packet) ? packet.length > 0 : String(packet) !== '';
+        const kind = item.kind ?? (hasPacket ? 'packet' : 'rand');
         if (out.reuse || out.transform) {
             // the item's kind is already set
-        } else if (hasPacket) {
-            if (!item.type || item.type === 'array') {
+        } else if (kind === 'packet') {
+            if (hasPacket && (!item.type || item.type === 'array')) {
                 out.packet = Array.isArray(packet) ? packet
                     : String(packet).split(/[\s,]+/).filter(Boolean).map(Number);
-            } else {
+            } else if (hasPacket) {
                 out.type = item.type;
                 out.packet = packet;
             }
-        } else if (Number(item.rand) > 0) {
-            out.rand = Number(item.rand);
-            if (item.randRange) out.randRange = item.randRange;
+        } else {
+            if (Number(item.rand) > 0) out.rand = Number(item.rand);
+            if (item.randRange && item.randRange !== '0-255') out.randRange = item.randRange;
         }
         if (item.delay) out.delay = item.delay;
         return out;
     }
 
+    // Like a Header Custom item, a noise item switches between a fixed packet
+    // and random bytes, clearing what the other kind had.
+    static setNoiseItemKind(item, kind) {
+        item.kind = kind;
+        if (kind === 'rand') {
+            item.type = 'array';
+            item.packet = '';
+        } else {
+            item.rand = '';
+            item.randRange = '0-255';
+        }
+    }
+
     // Xray-core takes either random bytes ("rand") or a fixed "packet" per noise
     // item, never both, and an "array" packet must be a real JSON array. "exp"
-    // builds the packet from tags such as <b 0d0a><t><rc 20-40>.
+    // builds the packet from tags such as <b 0d0a><t><rc 20-40>. Only the fields
+    // of the kind picked in the form are saved.
     static noiseItemToJson(item = {}) {
         const out = {};
         const packet = item.packet ?? '';
-        if (item.type === 'exp') {
+        const hasPacket = Array.isArray(packet) ? packet.length > 0 : String(packet) !== '';
+        const kind = item.kind ?? (item.type === 'exp' || hasPacket ? 'packet' : 'rand');
+        if (kind === 'rand') {
+            if (item.rand !== '' && item.rand != null) out.rand = item.rand;
+            if (item.randRange && item.randRange !== '0-255') out.randRange = item.randRange;
+        } else if (item.type === 'exp') {
             out.type = 'exp';
             out.packet = String(packet);
-        } else if (Array.isArray(packet) ? packet.length > 0 : String(packet) !== '') {
-            if (!item.type || item.type === 'array') {
-                out.packet = Array.isArray(packet) ? packet
-                    : String(packet).split(/[\s,]+/).filter(Boolean).map(Number);
-            } else {
-                out.type = item.type;
-                out.packet = packet;
-            }
-        } else {
-            if (item.rand !== '' && item.rand != null) out.rand = item.rand;
-            if (item.randRange) out.randRange = item.randRange;
+        } else if (hasPacket && (!item.type || item.type === 'array')) {
+            out.packet = Array.isArray(packet) ? packet
+                : String(packet).split(/[\s,]+/).filter(Boolean).map(Number);
+        } else if (hasPacket) {
+            out.type = item.type;
+            out.packet = packet;
         }
         if (item.delay !== '' && item.delay != null && item.delay !== 0) out.delay = item.delay;
         return out;
@@ -1098,14 +1179,18 @@ class UdpMask extends CommonClass {
             };
         }
         if (this.type === 'noise') {
-            settings = { ...settings, noise: (settings.noise || []).map(n => UdpMask.noiseItemToJson(n)) };
+            // the core takes either a script or noise items
+            settings = settings.script
+                ? { reset: settings.reset, script: settings.script }
+                : { reset: settings.reset, noise: (settings.noise || []).map(n => UdpMask.noiseItemToJson(n)) };
             if (!settings.reset) delete settings.reset;
         }
         if (this.type === 'xdns') {
             settings = {
                 ...settings,
                 domains: UdpMask.xdnsDomainsToJson(settings.domains),
-                resolvers: settings.resolvers?.length ? [{ addrs: settings.resolvers }] : [],
+                resolvers: (settings.resolvers || []).filter(r => r.addrs?.length)
+                    .map(r => UdpMask.xdnsResolverToJson(r)),
             };
         }
         if (['xdns', 'xicmp', 'udphop'].includes(this.type)) {
@@ -1147,7 +1232,9 @@ class TcpMask extends CommonClass {
                     profiles: settings.profiles || [],
                 };
             case 'fragment':
+                // "lengths" and "delays" have no field in the form, keep them as saved
                 return {
+                    ...settings,
                     packets: settings.packets || 'tlshello',
                     length: settings.length || '100-200',
                     delay: settings.delay || '10-20',
@@ -1421,7 +1508,7 @@ class FinalMaskStreamSettings extends CommonClass {
 // reach. The numbers left at 0 fall back to the core defaults.
 class XDriveStreamSettings extends CommonClass {
     constructor({
-        service = 'Google Drive',
+        service = 'google-drive',
         remoteFolder = '',
         secrets = [],
         segmentBytes = 0,
@@ -1433,6 +1520,7 @@ class XDriveStreamSettings extends CommonClass {
         eagerWindowMs = 0,
         holeTimeoutMs = 0,
         template = '',
+        xmux = undefined,
     } = {}) {
         super();
         this.service = service;
@@ -1447,12 +1535,25 @@ class XDriveStreamSettings extends CommonClass {
         this.eagerWindowMs = eagerWindowMs;
         this.holeTimeoutMs = holeTimeoutMs;
         this.template = template;
+        this.xmux = xmux;
+    }
+
+    // XMUX left off means the core default: one connection, or four to Google
+    // Drive over h2
+    get enableXmux() {
+        return this.xmux !== undefined;
+    }
+
+    set enableXmux(value) {
+        this.xmux = value ? (this.xmux || {}) : undefined;
     }
 
     static fromJson(json = {}) {
         const template = json.template;
         return new XDriveStreamSettings({
             ...json,
+            // Xray-core v26.10.21 renamed the service
+            service: json.service === 'Google Drive' ? 'google-drive' : json.service,
             secrets: json.secrets || [],
             template: template && typeof template === 'object' ? JSON.stringify(template, null, 2) : (template || ''),
         });
@@ -1480,6 +1581,7 @@ class XDriveStreamSettings extends CommonClass {
             'sessionTtlSeconds', 'concurrency', 'eagerWindowMs', 'holeTimeoutMs']) {
             if (this[key]) result[key] = this[key];
         }
+        result.xmux = Xmux.toJson(this.xmux);
         return result;
     }
 }
@@ -1488,7 +1590,7 @@ class XDriveStreamSettings extends CommonClass {
 // With "warp" it connects to Cloudflare WARP, signing in with the device's P-256
 // key instead of user/pass; host and path then default to WARP's.
 class MasqueStreamSettings extends CommonClass {
-    constructor(host = '', path = '', user = '', pass = '', headers = [], warp = undefined) {
+    constructor(host = '', path = '', user = '', pass = '', headers = [], warp = undefined, xmux = undefined) {
         super();
         this.host = host;
         this.path = path;
@@ -1496,6 +1598,16 @@ class MasqueStreamSettings extends CommonClass {
         this.pass = pass;
         this.headers = headers;
         this.warp = warp;
+        this.xmux = xmux;
+    }
+
+    // XMUX left off means the core default: one connection
+    get enableXmux() {
+        return this.xmux !== undefined;
+    }
+
+    set enableXmux(value) {
+        this.xmux = value ? (this.xmux || {}) : undefined;
     }
 
     get warpSwitch() {
@@ -1527,6 +1639,7 @@ class MasqueStreamSettings extends CommonClass {
             json.pass,
             Object.entries(json.headers || {}).map(([name, value]) => ({ name, value })),
             warp,
+            json.xmux && typeof json.xmux === 'object' ? { ...json.xmux } : undefined,
         );
     }
 
@@ -1547,6 +1660,7 @@ class MasqueStreamSettings extends CommonClass {
                 publicKey: this.warp.publicKey,
                 address: this.warp.address,
             } : undefined,
+            xmux: Xmux.toJson(this.xmux),
         };
     }
 }
