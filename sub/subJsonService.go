@@ -179,9 +179,6 @@ func (s *SubJsonService) getConfig(inbound *model.Inbound, client model.Client, 
 			if alpnValue, ok := extPrxy["alpn"].([]interface{}); ok && len(alpnValue) > 0 {
 				newTlsSettings["alpn"] = alpnValue
 			}
-			if allowInsecureValue, ok := extPrxy["allowInsecure"].(bool); ok && allowInsecureValue {
-				newTlsSettings["allowInsecure"] = "1"
-			}
 			newStream["tlsSettings"] = newTlsSettings
 		}
 
@@ -229,7 +226,8 @@ func (s *SubJsonService) streamData(stream string) map[string]any {
 	}
 	delete(streamSettings, "sockopt")
 	xray.MoveUDPHopToMask(streamSettings)
-	xray.DropFilterMasks(streamSettings)
+	xray.SortUDPMasks(streamSettings)
+	xray.DropServerMasks(streamSettings)
 
 	// remove proxy protocol
 	network, _ := streamSettings["network"].(string)
@@ -240,6 +238,11 @@ func (s *SubJsonService) streamData(stream string) map[string]any {
 		streamSettings["wsSettings"] = s.removeAcceptProxy(streamSettings["wsSettings"])
 	case "httpupgrade":
 		streamSettings["httpupgradeSettings"] = s.removeAcceptProxy(streamSettings["httpupgradeSettings"])
+	case "xhttp":
+		// the server's own HTTP/2 settings, which clients from v26.12.22 on
+		// would apply to their side in place of the browser's
+		delete(mapAt(streamSettings, "xhttpSettings"), "h2Params")
+		delete(mapAt(mapAt(streamSettings, "xhttpSettings"), "extra"), "h2Params")
 	}
 	return streamSettings
 }
@@ -258,9 +261,8 @@ func (s *SubJsonService) tlsData(tData map[string]interface{}) map[string]interf
 
 	tlsData["serverName"] = tData["serverName"]
 	tlsData["alpn"] = tData["alpn"]
-	if allowInsecure, ok := tlsClientSettings["allowInsecure"].(bool); ok {
-		tlsData["allowInsecure"] = allowInsecure
-	}
+	// "allowInsecure" stays a share link hint: Xray-core refuses it in a
+	// config, and checks a self-signed server with the pinned hash instead.
 	if fingerprint, ok := tlsClientSettings["fingerprint"].(string); ok {
 		tlsData["fingerprint"] = fingerprint
 	}
@@ -269,6 +271,9 @@ func (s *SubJsonService) tlsData(tData map[string]interface{}) map[string]interf
 	}
 	if vcn, ok := tlsClientSettings["verifyPeerCertByName"].(string); ok && vcn != "" {
 		tlsData["verifyPeerCertByName"] = vcn
+	}
+	if ech := echConfigListOf(tlsClientSettings); ech != "" {
+		tlsData["echConfigList"] = ech
 	}
 	return tlsData
 }
@@ -306,14 +311,24 @@ func (s *SubJsonService) genOutbound(inbound *model.Inbound, streamSettings map[
 	outbound.Protocol = string(inbound.Protocol)
 	outbound.Tag = "proxy"
 
-	// The core rejects mux on a MASQUE outbound.
-	if s.mux != "" && inbound.Protocol != model.Masque {
-		outbound.Mux = json_util.RawMessage(s.mux)
+	// Clients on a core before v26.12.22 read "mux", newer ones only
+	// "multiplex" in the settings, and each ignores the other. Older cores
+	// reject mux on a MASQUE outbound.
+	mux := s.mux
+	if inbound.Protocol == model.Masque {
+		mux = ""
 	}
-	// XDRIVE clients need mux for every connection; the configured one is kept
-	// when the core takes it.
-	if network, _ := streamSettings["network"].(string); network == "xdrive" && !xray.XDriveMuxValid(s.mux) {
-		outbound.Mux = json_util.RawMessage(`{"enabled":true}`)
+	if inbound.Protocol == model.VLESS && client.Flow != "" {
+		mux = xray.VisionMux(mux)
+	}
+	multiplex := xray.MultiplexFromMux(mux)
+	// XDRIVE clients multiplex every connection, older ones only when mux says
+	// so; the configured one is kept when the core takes it.
+	if network, _ := streamSettings["network"].(string); network == "xdrive" && !xray.XDriveMuxValid(mux) {
+		mux, multiplex = `{"enabled":true}`, nil
+	}
+	if mux != "" {
+		outbound.Mux = json_util.RawMessage(mux)
 	}
 
 	var inboundSettings map[string]interface{}
@@ -329,7 +344,13 @@ func (s *SubJsonService) genOutbound(inbound *model.Inbound, streamSettings map[
 	case model.VLESS:
 		settings["id"] = client.ID
 		settings["flow"] = client.Flow
-		settings["encryption"] = inboundSettings["encryption"]
+		// the core refuses a VLESS outbound without encryption; inbounds saved
+		// before VLESS Encryption have none
+		encryption, _ := inboundSettings["encryption"].(string)
+		if encryption == "" {
+			encryption = "none"
+		}
+		settings["encryption"] = encryption
 	case model.VMess:
 		settings["id"] = client.ID
 		settings["alterId"] = 0
@@ -371,6 +392,10 @@ func (s *SubJsonService) genOutbound(inbound *model.Inbound, streamSettings map[
 		streamSettings["masqueSettings"] = masqueStream
 		streamSettings["network"] = "masque"
 		streamSettings["security"] = "tls"
+	}
+
+	if multiplex != nil && xray.HasMultiplex(outbound.Protocol) {
+		settings["multiplex"] = multiplex
 	}
 
 	outbound.StreamSettings = streamSettings

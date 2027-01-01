@@ -1,6 +1,9 @@
 package xray
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Xray-core v26.9.30 dropped "finalmask.quicParams.udpHop" in favour of a
 // client-only "udphop" UDP mask. The panel still keeps the port range in the
@@ -28,8 +31,8 @@ func TakeUDPHop(stream map[string]any) map[string]any {
 
 // MoveUDPHopToMask rewrites quicParams.udpHop of a client stream into the
 // "udphop" UDP mask, which reproduces the old hopping: a fresh local socket to
-// another server port on every interval. The mask goes first, since the core
-// rejects a mask that opens its own sockets anywhere else.
+// another server port on every interval. The mask goes last, since the core
+// rejects a mask that opens its own sockets anywhere else (see SortUDPMasks).
 func MoveUDPHopToMask(stream map[string]any) bool {
 	udpHop := TakeUDPHop(stream)
 	ports, ok := udpHop["ports"]
@@ -53,11 +56,52 @@ func MoveUDPHopToMask(stream map[string]any) bool {
 	udp, _ := finalmask["udp"].([]any)
 	for _, mask := range udp {
 		if m, _ := mask.(map[string]any); m["type"] == "udphop" {
+			SortUDPMasks(stream)
 			return true
 		}
 	}
-	finalmask["udp"] = append([]any{map[string]any{"type": "udphop", "settings": settings}}, udp...)
+	finalmask["udp"] = append(udp, map[string]any{"type": "udphop", "settings": settings})
+	SortUDPMasks(stream)
 	return true
+}
+
+// udpMaskOrder ranks a UDP mask for SortUDPMasks. Xray-core reverses the
+// "udp" list, so its last entry wraps the raw socket and the first one is the
+// outermost layer. A mask that opens its own sockets (udphop, xicmp, turn) is
+// only accepted last. xDNS sends through resolver sockets of its own on the client
+// and drops the connection it is handed, so whatever sits after it is lost on
+// the client but still expected by the server. Realm sends STUN and hole
+// punching through the socket it wraps. Everything else keeps its order in
+// front of these.
+func udpMaskOrder(mask any) int {
+	m, _ := mask.(map[string]any)
+	switch m["type"] {
+	case "udphop", "xicmp", "turn":
+		return 3
+	case "xdns":
+		return 2
+	case "realm":
+		return 1
+	}
+	return 0
+}
+
+// SortUDPMasks puts the UDP masks of a stream settings map in the order the
+// core accepts, and reports whether anything moved. The panel saved socket
+// masks first up to v1.15.0, which the core refuses with "incorrect index"
+// as soon as another UDP mask is next to them.
+func SortUDPMasks(stream map[string]any) bool {
+	finalmask, _ := stream["finalmask"].(map[string]any)
+	udp, ok := finalmask["udp"].([]any)
+	if !ok || slices.IsSortedFunc(udp, compareUDPMasks) {
+		return false
+	}
+	slices.SortStableFunc(udp, compareUDPMasks)
+	return true
+}
+
+func compareUDPMasks(a, b any) int {
+	return udpMaskOrder(a) - udpMaskOrder(b)
 }
 
 // Xray-core v26.10.10 changed the xDNS mask again: a domain lists its "names"
@@ -204,10 +248,12 @@ func upgradeXDNSSettings(settings map[string]any) bool {
 	return true
 }
 
-// DropFilterMasks removes the "filter" masks from a stream settings map. They
-// only act on an inbound, so share links and subscriptions leave them out
-// rather than hand the server's IP lists to clients.
-func DropFilterMasks(stream map[string]any) {
+// DropServerMasks removes the masks of an inbound that are not for its clients,
+// so share links and subscriptions leave them out: "filter" would hand them the
+// server's IP lists, and "proxy-protocol" reads the header of a relay in front
+// of the inbound, which a client would have to fill in with its own address.
+// The players an XMC mask allows go too.
+func DropServerMasks(stream map[string]any) {
 	finalmask, _ := stream["finalmask"].(map[string]any)
 	if finalmask == nil {
 		return
@@ -219,9 +265,15 @@ func DropFilterMasks(stream map[string]any) {
 		}
 		kept := make([]any, 0, len(masks))
 		for _, mask := range masks {
-			if m, _ := mask.(map[string]any); m["type"] != "filter" {
-				kept = append(kept, mask)
+			m, _ := mask.(map[string]any)
+			if m["type"] == "filter" || m["type"] == "proxy-protocol" {
+				continue
 			}
+			settings, _ := m["settings"].(map[string]any)
+			if yggdrasil, ok := settings["yggdrasil"].(map[string]any); ok {
+				delete(yggdrasil, "allow")
+			}
+			kept = append(kept, mask)
 		}
 		if len(kept) > 0 {
 			finalmask[key] = kept

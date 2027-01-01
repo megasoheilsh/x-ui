@@ -205,6 +205,8 @@
 "copyLink" = "Копировать ключ"
 "exportInbound" = "Экспорт входящих"
 "importInbound" = "Импортировать входящее сообщение"
+"extraPorts" = "Доп. порты"
+"extraPortsDesc" = "Другие порты или диапазоны через запятую, например диапазон port hopping для Hysteria. В ссылках остаётся порт выше."
 
 [pages.routingRules]
 "title" = "Маршрутизация"
@@ -219,7 +221,7 @@
 "obtain" = "Не удалось загрузить правила маршрутизации"
 
 [pages.outbounds]
-"finalRules" = "Финальные правила"
+"firewall" = "Файрвол"
 "action" = "Действие"
 "blockDelay" = "Задержка блокировки (с)"
 "title" = "Исходящие"
@@ -239,16 +241,12 @@
 "testSuccess" = "Доступен"
 "testFailed" = "Недоступен"
 "obtain" = "Не удалось загрузить исходящие"
-"strategy" = "Стратегия"
 "redirect" = "Перенаправление"
 "fragment" = "Фрагмент"
 "packets" = "Пакеты"
 "length" = "Длина"
 "interval" = "Интервал"
-"noises" = "Шумы"
 "responseType" = "Тип ответа"
-"nonIPQueries" = "Запросы не-IP"
-"blockTypes" = "Типы блокировки"
 "inboundTag" = "Тег входящего"
 "version" = "Версия"
 "uploadSpeed" = "Скорость загрузки"
@@ -278,9 +276,17 @@
 "concurrency" = "Параллелизм"
 "xudpConcurrency" = "xudp параллелизм"
 "xudpUDP443" = "xudp UDP 443"
+"maxReuseTimes" = "Макс. повторных использований"
+"xudpMaxReuseTimes" = "xudp макс. повторных использований"
+"maxReuseTimesDesc" = "Сколько соединений обслуживает одно мультиплексированное, прежде чем откроется новое. 0 — значение ядра по умолчанию, 1024."
 "pinnedSha256" = "Введите SHA256 отпечатки (base64)"
 "customResponseData" = "Свой ответ"
 "customResponseDataDesc" = "Base64 байтов, отправляемых перед закрытием соединения, например «сырой» HTTP-ответ"
+"dnsRules" = "Правила"
+"dnsAction" = "Действие"
+"dnsQType" = "Типы запросов"
+"dnsRCode" = "Код ответа"
+"blockLogLevel" = "Уровень журнала"
 
 [pages.client]
 "add" = "Добавить клиента"
@@ -355,6 +361,10 @@
 "downloadSettingsDesc" = "Разделение восходящего/нисходящего потока XHTTP. При включении JSON ниже передаётся клиентам через \"extra.downloadSettings\". Должно быть полным объектом streamSettings (address, port, network, security, tlsSettings/realitySettings, xhttpSettings, sockopt). Внутренний xhttpSettings.path должен совпадать с путём загрузки."
 "downloadJSON" = "JSON загрузки"
 "hostHeaderForbidden" = "Заголовок \"Host\" здесь не разрешён; используйте поле Host выше."
+"sessionIDTable" = "Алфавит Session ID"
+"sessionIDLength" = "Длина Session ID"
+"h2Params" = "Параметры HTTP/2"
+"h2ParamsDesc" = "Настройки HTTP/2 сервера в JSON, поля http.HTTP2Config из Go; время в наносекундах"
 
 [pages.inbounds.stream.tls]
 "sni" = "SNI"
@@ -364,15 +374,16 @@
 "uTLS" = "uTLS"
 "allowInsecure" = "Разрешить небезопасное"
 "rejectUnknownSni" = "Отклонять неизвестный SNI"
-"disableSystemRoot" = "Отключить системный root"
 "sessionResumption" = "Возобновление сессии"
 "ocspStapling" = "OCSP Stapling"
 "echKey" = "ECH-ключ"
 "echConfig" = "ECH-конфигурация"
-"echForceQuery" = "ECH принудительный запрос"
 "curvePreferences" = "Предпочтения кривых"
 "masterKeyLog" = "Лог мастер-ключа"
 "echSockopt" = "ECH Sockopt"
+"usage" = "Назначение"
+"oneTimeLoading" = "Однократная загрузка"
+"buildChain" = "Строить цепочку"
 
 [pages.inbounds.stream.reality]
 "show" = "Показать"
@@ -388,6 +399,9 @@
 "afterBytes" = "После байт"
 "bytesPerSec" = "Байт в секунду"
 "burstBytesPerSec" = "Пиковых байт в секунду"
+"minClientVer" = "Мин. версия клиента"
+"maxClientVer" = "Макс. версия клиента"
+"maxTimeDiff" = "Макс. разница времени (мс)"
 
 [pages.inbounds.stream.sockopt]
 "sockopt" = "Sockopt"
@@ -413,15 +427,23 @@
 "dialerProxy" = "Dialer Proxy"
 "interfaceName" = "Имя интерфейса"
 "trustedXForwardedFor" = "Доверенный X-Forwarded-For"
+"tcpFastOpen" = "TCP Fast Open"
 
 [pages.inbounds.stream.sniffing]
 "metadataOnly" = "Только метаданные"
 "routeOnly" = "Только маршрут"
+"ipsExcluded" = "Исключённые IP"
+"domainsExcluded" = "Исключённые домены"
 
 [pages.inbounds.stream.grpc]
 "serviceName" = "Имя сервиса"
 "authority" = "Authority"
 "multiMode" = "Multi Mode"
+"userAgent" = "User Agent"
+"idleTimeout" = "Таймаут простоя (с)"
+"healthCheckTimeout" = "Таймаут проверки (с)"
+"permitWithoutStream" = "Keepalive без потоков"
+"initialWindowsSize" = "Начальный размер окна"
 
 [pages.inbounds.stream.kcp]
 "tti" = "TTI (мс)"
@@ -474,6 +496,9 @@
 "recordTypes" = "Типы записей"
 "recordTypesDesc" = "Оставьте пустым для значения по умолчанию: TXT на клиенте, A, CNAME, TXT и AAAA на сервере."
 "edns0" = "EDNS0"
+"alphabet" = "Алфавит"
+"alphabetDesc" = "32 разные буквы или цифры, которыми данные записываются в запрашиваемых именах. Некоторые файрволы, например в Иране, обрывают UDP/53, если имена похожи на base32 (значение по умолчанию); значок создаёт алфавит, который на него не похож. На обеих сторонах нужны одинаковый алфавит и Xray v26.12.22 или новее."
+"alphabetInvalid" = "Укажите 32 разные латинские буквы или цифры"
 "extraPoll" = "Доп. опрос"
 "dgram" = "Непривилегированный ICMP (DGRAM)"
 "ips" = "IP-адреса"
@@ -492,6 +517,7 @@
 "filterAllowed" = "Разрешённые IP источника"
 "filterBlocked" = "Заблокированные IP источника"
 "filterDesc" = "К входящему подключению допускаются только эти IP источника: IP, CIDR или списки geoip:. Если заданы оба списка, источник должен быть разрешён и не заблокирован. Действует только на сервере и не передаётся клиентам."
+"wireguardDesc" = "Пока заданы UDP-маски, обычные клиенты WireGuard не подключатся: клиенту нужны те же маски, как в исходящем WireGuard в Xray."
 "noisePacketDesc" = "Array: байты через запятую, например 22,3,1"
 "content" = "Содержимое"
 "fixed" = "Фиксированный"
@@ -504,6 +530,14 @@
 "portMappingTimeout" = "Таймаут проброса (с)"
 "portMappingLifetime" = "Время жизни проброса (с)"
 "realmTlsDesc" = "Необязательные настройки TLS для сервера-посредника в формате JSON, как tlsSettings"
+"turnServers" = "TURN-серверы"
+"turnServersDesc" = "Релеи, через которые идёт UDP этого исходящего, пробуются по порядку. Работает только TURN поверх UDP; без порта используется 3478. Релей должен иметь доступ к серверу."
+"turnTimeout" = "Таймаут запроса (мс)"
+"turnLifetime" = "Время жизни аллокации (с)"
+"turnIdle" = "Таймаут простоя (с)"
+"turnNoChannelBind" = "Без Channel Bind"
+"turnNoChannelBindDesc" = "Каждый пакет передаётся в Send/Data indication, для релеев, на которых не работает channel binding. Увеличивает накладные расходы на пакет."
+"proxyProtocolDesc" = "Передаёт адрес подключившегося клиента перед каждым TCP-соединением, для сервера, который ожидает PROXY protocol. Оставьте последним в списке, чтобы заголовок отправлялся первым."
 "mkcpHeader" = "Заголовок"
 "mkcpPasswordDesc" = "Задайте для шифрования AES-128-GCM; оставьте пустым для исходного формата mKCP"
 "xmcProfiles" = "Профили Minecraft"
@@ -512,6 +546,13 @@
 "xmcHostnameDesc" = "Адрес сервера, который клиент указывает в рукопожатии Minecraft; пусто — реальный адрес"
 "bbrProfile" = "Профиль BBR"
 "bbrProfileDesc" = "Пресет BBR, применяется всякий раз, когда перегрузкой управляет BBR: с bbr, с brutal при откате на BBR и по умолчанию в XHTTP/3"
+"reuse" = "Повтор"
+"transform" = "Преобразование"
+"capture" = "Сохранить как"
+"mode" = "Режим"
+"packetSize" = "Размер пакета"
+"lengths" = "Длины"
+"delays" = "Задержки"
 
 [pages.inbounds.stream.hysteria]
 "authPassword" = "Пароль аутентификации"
@@ -528,8 +569,8 @@
 
 [pages.inbounds.stream.xdrive]
 "service" = "Сервис хранения"
-"serviceDesc" = "Обе стороны обмениваются данными через это хранилище и должны использовать один сервис и папку. Учётные данные хранятся на клиенте, поэтому подходит только для собственного использования. Включите mux на исходящем"
-"requirements" = "XDRIVE работает только с шифрованием VLESS (decryption на входящем, encryption на исходящем), без flow и с включённым mux на исходящем."
+"serviceDesc" = "Обе стороны обмениваются данными через это хранилище и должны использовать один сервис и папку. Учётные данные хранятся на клиенте, поэтому подходит только для собственного использования."
+"requirements" = "XDRIVE работает только с шифрованием VLESS (decryption на входящем, encryption на исходящем) и без flow. На обеих сторонах нужна одна версия Xray: v26.12.22 несовместима с более старыми."
 "remoteFolder" = "Удалённая папка"
 "remoteFolderDesc" = "Google Drive: ID папки. Local: путь к каталогу. Template: доступна как {folder}"
 "secrets" = "Секреты"
@@ -544,6 +585,13 @@
 "eagerWindowMs" = "Окно Eager (мс)"
 "holeTimeoutMs" = "Таймаут Hole (мс)"
 "sessionTtlSeconds" = "TTL сессии (с)"
+"serviceConnection" = "Подключение к сервису"
+"frontAddress" = "Адрес подключения"
+"frontPort" = "Порт подключения"
+"s3Endpoint" = "Endpoint"
+"s3Region" = "Регион подписи"
+"s3Bucket" = "Bucket"
+"s3PathStyle" = "Адресация path-style"
 
 [pages.inbounds.masque]
 "address" = "Адреса туннеля"
@@ -557,17 +605,13 @@
 "xVer" = "xVer"
 "visionPreConnect" = "Vision Pre-Connect"
 "visionSeed" = "Vision Seed"
-"udpOverTCP" = "UDP через TCP"
 "followRedirect" = "Следовать редиректу"
 "allowTransparent" = "Разрешить transparent"
-"ivCheck" = "Проверка IV"
 "noKernelTun" = "Без Kernel Tun"
 "peers" = "Пиры"
 "keepAlive" = "Keep Alive"
-"workers" = "Workers"
 
 [pages.xray.rule]
-"domainMatcher" = "Сопоставитель доменов"
 "attributes" = "Атрибуты"
 "inboundTags" = "Теги входящих"
 "outboundTag" = "Тег исходящего"
@@ -749,6 +793,8 @@
 "edit" = "Редактировать правило"
 "useComma" = "Элементы, разделенные запятыми"
 "balancer" = "балансир"
+"process" = "Процесс"
+"webhookDedup" = "Дедупликация webhook (с)"
 
 [pages.xray.outbound]
 "addOutbound" = "Добавить исходящий"
@@ -806,7 +852,7 @@
 "autoSystemDnsToGateway" = "Системный DNS на шлюз"
 "autoSystemDnsToGatewayDesc" = "Только Linux: направляет системный DNS на адрес шлюза TUN. Требуется шлюз"
 "autoSystemWfpBlockLeak" = "Блокировка утечек (WFP)"
-"autoSystemWfpBlockLeakDesc" = "Только Windows, нужны системные маршруты: \"dns\" пропускает DNS только через TUN (нужен DNS), \"misconfigtun\" блокирует версию IP без маршрута в TUN"
+"autoSystemWfpBlockLeakDesc" = "Только Windows, нужны системные маршруты: пускает это только через TUN. \"dns\" (нужен DNS) и \"windnsclient\" для DNS, \"all\" или \"allexceptlan\", \"icmp\", \"tcp\" или \"udp\" с портом или диапазоном, например \"tcp/853\", порты сами по себе, например \"53\", и CIDR перед любым, например \"1.1.1.0/24:53\"; \"misconfigtun\" блокирует версию IP без маршрута к TUN"
 
 [pages.xray.metrics]
 "title" = "Метрики"
@@ -834,6 +880,22 @@
 "hosts" = "Хосты"
 "hostsDesc" = "Сопоставление домена со статическими IP или другим доменом (через запятую)."
 "addHost" = "Добавить хост"
+"clientIp" = "IP клиента"
+"clientIpDesc" = "Передаётся DNS-серверам как EDNS client subnet"
+"disableCache" = "Отключить кэш"
+"disableCacheDesc" = "Запрашивать каждый раз вместо ответа из кэша"
+"serveStale" = "Отдавать устаревшее"
+"serveStaleDesc" = "Отвечать из истёкшего кэша, пока он обновляется"
+"serveExpiredTTL" = "TTL истёкших"
+"serveExpiredTTLDesc" = "Сколько секунд можно отдавать истёкшую запись; 0 — без ограничения"
+"useSystemHosts" = "Системный hosts"
+"useSystemHostsDesc" = "Также отвечать из системного файла hosts"
+"disableFallback" = "Отключить fallback"
+"disableFallbackDesc" = "Не спрашивать другие серверы, если подходящие не ответили"
+"disableFallbackIfMatch" = "Без fallback при совпадении"
+"disableFallbackIfMatchDesc" = "Не использовать fallback, если домен совпал с сервером"
+"enableParallelQuery" = "Параллельные запросы"
+"enableParallelQueryDesc" = "Спрашивать серверы одновременно и брать первый ответ"
 
 [pages.xray.fakedns]
 "add" = "Добавить поддельный DNS"

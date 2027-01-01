@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/alireza0/x-ui/config"
@@ -30,6 +31,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
+
+// queryTimeout bounds what is asked of the core, and the adding and removing of
+// an inbound, while a database transaction is open.
+const queryTimeout = 3 * time.Second
 
 type XrayAPI struct {
 	HandlerServiceClient *command.HandlerServiceClient
@@ -127,17 +132,54 @@ func (x *XrayAPI) AddInbound(inbound []byte) error {
 	}
 	inboundConfig := command.AddInboundRequest{Inbound: config}
 
-	_, err = client.AddInbound(context.Background(), &inboundConfig)
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	_, err = client.AddInbound(ctx, &inboundConfig)
 
 	return err
 }
 
 func (x *XrayAPI) DelInbound(tag string) error {
 	client := *x.HandlerServiceClient
-	_, err := client.RemoveInbound(context.Background(), &command.RemoveInboundRequest{
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	_, err := client.RemoveInbound(ctx, &command.RemoveInboundRequest{
 		Tag: tag,
 	})
 	return err
+}
+
+// HasInbound reports whether the core runs an inbound with this tag.
+func (x *XrayAPI) HasInbound(tag string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	resp, err := (*x.HandlerServiceClient).ListInbounds(ctx, &command.ListInboundsRequest{IsOnlyTags: true})
+	if err != nil {
+		return false, err
+	}
+	for _, inbound := range resp.GetInbounds() {
+		if inbound.GetTag() == tag {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// HasUser reports whether the core has a user with this email on the inbound.
+func (x *XrayAPI) HasUser(inboundTag string, email string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	resp, err := (*x.HandlerServiceClient).GetInboundUsers(ctx, &command.GetInboundUserRequest{Tag: inboundTag, Email: email})
+	if err != nil {
+		return false, err
+	}
+	// for a user it does not have, the core answers with an empty one
+	for _, user := range resp.GetUsers() {
+		if strings.EqualFold(user.GetEmail(), email) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (x *XrayAPI) AddOutbound(outbound []byte) error {
@@ -200,7 +242,7 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]in
 		Tag: inboundTag,
 		Operation: serial.ToTypedMessage(&command.AddUserOperation{
 			User: &protocol.User{
-				Email:   user["email"].(string),
+				Email:   userString(user, "email"),
 				Account: account,
 			},
 		}),
@@ -215,12 +257,16 @@ func userAccount(Protocol string, user map[string]interface{}) (*serial.TypedMes
 	switch Protocol {
 	case "vmess":
 		account = serial.ToTypedMessage(&vmess.Account{
-			Id: user["id"].(string),
+			Id: userString(user, "id"),
 		})
 	case "vless":
+		flow := userString(user, "flow")
+		if flow == "xtls-rprx-vision-udp443" {
+			flow = "xtls-rprx-vision"
+		}
 		vlessAccount := &vless.Account{
-			Id:   user["id"].(string),
-			Flow: user["flow"].(string),
+			Id:   userString(user, "id"),
+			Flow: flow,
 		}
 		// Add testseed if provided
 		if testseedVal, ok := user["testseed"]; ok {
@@ -244,19 +290,32 @@ func userAccount(Protocol string, user map[string]interface{}) (*serial.TypedMes
 				vlessAccount.Testpre = testpre
 			}
 		}
-		if reverse, ok := user["reverse"].(map[string]interface{}); ok {
-			vlessAccount.Reverse = &vless.Reverse{
-				Tag: reverse["tag"].(string),
+		if reverse, ok := user["reverse"]; ok && reverse != nil {
+			// built as the config builds it, sniffing included
+			raw, err := json.Marshal(reverse)
+			if err != nil {
+				return nil, err
+			}
+			config := new(conf.VLessReverseConfig)
+			if err := json.Unmarshal(raw, config); err != nil {
+				return nil, err
+			}
+			if config.Tag != "" {
+				built, err := config.Build()
+				if err != nil {
+					return nil, err
+				}
+				vlessAccount.Reverse = built
 			}
 		}
 		account = serial.ToTypedMessage(vlessAccount)
 	case "trojan":
 		account = serial.ToTypedMessage(&trojan.Account{
-			Password: user["password"].(string),
+			Password: userString(user, "password"),
 		})
 	case "shadowsocks":
 		var ssCipherType shadowsocks.CipherType
-		switch user["cipher"].(string) {
+		switch userString(user, "cipher") {
 		case "aes-128-gcm":
 			ssCipherType = shadowsocks.CipherType_AES_128_GCM
 		case "aes-256-gcm":
@@ -271,21 +330,21 @@ func userAccount(Protocol string, user map[string]interface{}) (*serial.TypedMes
 
 		if ssCipherType != shadowsocks.CipherType_UNKNOWN {
 			account = serial.ToTypedMessage(&shadowsocks.Account{
-				Password:   user["password"].(string),
+				Password:   userString(user, "password"),
 				CipherType: ssCipherType,
 			})
 		} else {
 			account = serial.ToTypedMessage(&shadowsocks_2022.Account{
-				Key: user["password"].(string),
+				Key: userString(user, "password"),
 			})
 		}
 	case "hysteria":
 		account = serial.ToTypedMessage(&hysteriaAccount.Account{
-			Auth: user["auth"].(string),
+			Auth: userString(user, "auth"),
 		})
 	case "masque":
 		account = serial.ToTypedMessage(&masque.Account{
-			Password: user["pass"].(string),
+			Password: userString(user, "pass"),
 		})
 	case "wireguard":
 		peer, err := wireguardPeerConfig(user)
@@ -303,6 +362,13 @@ func userAccount(Protocol string, user map[string]interface{}) (*serial.TypedMes
 // expects. The panel stores keys base64 while the core wants them hex, and the
 // server matches an incoming address against a peer's allowed IPs, so a peer
 // without them could never be attributed to a user.
+// userString reads a string from a user map, or "" when it is missing:
+// the maps come from stored settings, where any key may be absent.
+func userString(user map[string]interface{}, key string) string {
+	value, _ := user[key].(string)
+	return value
+}
+
 func wireguardPeerConfig(user map[string]interface{}) (*wireguard.PeerConfig, error) {
 	publicKey, _ := user["publicKey"].(string)
 	if publicKey == "" {
@@ -415,6 +481,9 @@ func (x *XrayAPI) GetUserOnlineIpList(email string) (map[string]int64, error) {
 type OnlineUserInfo struct {
 	Email string           `json:"email"`
 	IPs   map[string]int64 `json:"ips"`
+	// Active reports downlink since the traffic job last reset the core's
+	// counters: a zero says nothing about a user just after a reset.
+	Active bool `json:"-"`
 }
 
 func userStatToOnlineUserInfo(user *statsService.UserStat) OnlineUserInfo {
@@ -427,6 +496,7 @@ func userStatToOnlineUserInfo(user *statsService.UserStat) OnlineUserInfo {
 			info.IPs[entry.GetIp()] = entry.GetLastSeen()
 		}
 	}
+	info.Active = user.GetTraffic().GetDownlink() > 0
 	return info
 }
 
@@ -448,7 +518,7 @@ func (x *XrayAPI) GetUsersOnlineInfo() ([]OnlineUserInfo, error) {
 
 	result := make([]OnlineUserInfo, 0)
 	for _, user := range resp.GetUsers() {
-		if user.GetEmail() == "" || user.GetTraffic() == nil || user.GetTraffic().GetDownlink() == 0 {
+		if user.GetEmail() == "" {
 			continue
 		}
 		result = append(result, userStatToOnlineUserInfo(user))

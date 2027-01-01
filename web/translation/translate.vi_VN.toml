@@ -205,6 +205,8 @@
 "copyLink" = "Sao chép liên kết"
 "exportInbound" = "Xuất nhập khẩu"
 "importInbound" = "Nhập hàng gửi về"
+"extraPorts" = "Cổng bổ sung"
+"extraPortsDesc" = "Các cổng hoặc dải cổng khác, cách nhau bằng dấu phẩy, ví dụ dải port hopping của Hysteria. Liên kết vẫn dùng cổng ở trên."
 
 [pages.routingRules]
 "title" = "Định tuyến"
@@ -219,7 +221,7 @@
 "obtain" = "Không thể tải quy tắc định tuyến"
 
 [pages.outbounds]
-"finalRules" = "Final Rules"
+"firewall" = "Tường lửa"
 "action" = "Hành động"
 "blockDelay" = "Block Delay (s)"
 "title" = "Outbounds"
@@ -239,16 +241,12 @@
 "testSuccess" = "Có thể kết nối"
 "testFailed" = "Không thể kết nối"
 "obtain" = "Không thể tải outbounds"
-"strategy" = "Chiến lược"
 "redirect" = "Chuyển hướng"
 "fragment" = "Fragment"
 "packets" = "Gói tin"
 "length" = "Độ dài"
 "interval" = "Khoảng"
-"noises" = "Nhiễu"
 "responseType" = "Loại phản hồi"
-"nonIPQueries" = "Truy vấn không phải IP"
-"blockTypes" = "Loại chặn"
 "inboundTag" = "Thẻ Inbound"
 "version" = "Phiên bản"
 "uploadSpeed" = "Tốc độ tải lên"
@@ -278,9 +276,17 @@
 "concurrency" = "Đồng thời"
 "xudpConcurrency" = "xudp Đồng thời"
 "xudpUDP443" = "xudp UDP 443"
+"maxReuseTimes" = "Số lần tái sử dụng tối đa"
+"xudpMaxReuseTimes" = "xudp Số lần tái sử dụng tối đa"
+"maxReuseTimesDesc" = "Số kết nối mà một kết nối ghép kênh phục vụ trước khi mở kết nối mới. 0 là mặc định của lõi, 1024."
 "pinnedSha256" = "Nhập SHA256 fingerprint (base64)"
 "customResponseData" = "Phản hồi tùy chỉnh"
 "customResponseDataDesc" = "Base64 của các byte được gửi lại trước khi đóng kết nối, ví dụ một phản hồi HTTP thô"
+"dnsRules" = "Quy tắc"
+"dnsAction" = "Hành động"
+"dnsQType" = "Loại truy vấn"
+"dnsRCode" = "Mã phản hồi"
+"blockLogLevel" = "Mức log"
 
 [pages.client]
 "add" = "Thêm máy khách"
@@ -355,6 +361,10 @@
 "downloadSettingsDesc" = "Tách biệt upstream/downstream XHTTP. Khi bật, JSON dưới đây được chia sẻ với client qua \"extra.downloadSettings\". Phải là một đối tượng streamSettings đầy đủ (address, port, network, security, tlsSettings/realitySettings, xhttpSettings, sockopt). xhttpSettings.path bên trong PHẢI trùng với upload path."
 "downloadJSON" = "JSON Download"
 "hostHeaderForbidden" = "Header \"Host\" không được phép ở đây; dùng trường Host phía trên."
+"sessionIDTable" = "Bảng ký tự Session ID"
+"sessionIDLength" = "Độ dài Session ID"
+"h2Params" = "Tham số HTTP/2"
+"h2ParamsDesc" = "Thiết lập HTTP/2 của máy chủ dạng JSON, các trường của http.HTTP2Config trong Go; thời gian tính bằng nano giây"
 
 [pages.inbounds.stream.tls]
 "sni" = "SNI"
@@ -364,15 +374,16 @@
 "uTLS" = "uTLS"
 "allowInsecure" = "Cho phép không bảo mật"
 "rejectUnknownSni" = "Từ chối SNI không xác định"
-"disableSystemRoot" = "Tắt System Root"
 "sessionResumption" = "Khôi phục Session"
 "ocspStapling" = "OCSP Stapling"
 "echKey" = "ECH key"
 "echConfig" = "ECH config"
-"echForceQuery" = "ECH force query"
 "curvePreferences" = "Ưu tiên đường cong"
 "masterKeyLog" = "Nhật ký Master Key"
 "echSockopt" = "ECH Sockopt"
+"usage" = "Mục đích"
+"oneTimeLoading" = "Tải một lần"
+"buildChain" = "Xây dựng chuỗi"
 
 [pages.inbounds.stream.reality]
 "show" = "Hiển thị"
@@ -388,6 +399,9 @@
 "afterBytes" = "Sau số byte"
 "bytesPerSec" = "Byte mỗi giây"
 "burstBytesPerSec" = "Byte bùng phát mỗi giây"
+"minClientVer" = "Phiên bản client tối thiểu"
+"maxClientVer" = "Phiên bản client tối đa"
+"maxTimeDiff" = "Chênh lệch thời gian tối đa (ms)"
 
 [pages.inbounds.stream.sockopt]
 "sockopt" = "Sockopt"
@@ -413,15 +427,23 @@
 "dialerProxy" = "Dialer Proxy"
 "interfaceName" = "Tên Interface"
 "trustedXForwardedFor" = "Trusted X-Forwarded-For"
+"tcpFastOpen" = "TCP Fast Open"
 
 [pages.inbounds.stream.sniffing]
 "metadataOnly" = "Chỉ Metadata"
 "routeOnly" = "Chỉ Route"
+"ipsExcluded" = "IP loại trừ"
+"domainsExcluded" = "Tên miền loại trừ"
 
 [pages.inbounds.stream.grpc]
 "serviceName" = "Service Name"
 "authority" = "Authority"
 "multiMode" = "Multi Mode"
+"userAgent" = "User Agent"
+"idleTimeout" = "Thời gian chờ nhàn rỗi (s)"
+"healthCheckTimeout" = "Thời gian kiểm tra (s)"
+"permitWithoutStream" = "Keepalive khi không có stream"
+"initialWindowsSize" = "Kích thước cửa sổ ban đầu"
 
 [pages.inbounds.stream.kcp]
 "tti" = "TTI (ms)"
@@ -474,6 +496,9 @@
 "recordTypes" = "Loại bản ghi"
 "recordTypesDesc" = "Để trống để dùng mặc định: TXT ở client, A, CNAME, TXT và AAAA ở server."
 "edns0" = "EDNS0"
+"alphabet" = "Bảng ký tự"
+"alphabetDesc" = "32 chữ cái hoặc chữ số khác nhau dùng để mang dữ liệu trong các tên được truy vấn. Một số tường lửa, như ở Iran, chặn UDP/53 khi các tên trông giống base32 (mặc định); biểu tượng sẽ tạo một bảng khác. Hai đầu cần cùng bảng ký tự và Xray v26.12.22 trở lên."
+"alphabetInvalid" = "Dùng 32 chữ cái hoặc chữ số khác nhau"
 "extraPoll" = "Thăm dò bổ sung"
 "dgram" = "ICMP không đặc quyền (DGRAM)"
 "ips" = "Địa chỉ IP"
@@ -492,6 +517,7 @@
 "filterAllowed" = "IP nguồn được phép"
 "filterBlocked" = "IP nguồn bị chặn"
 "filterDesc" = "Chỉ các IP nguồn này được vào inbound: IP, CIDR hoặc danh sách geoip:. Khi có cả hai danh sách, nguồn phải được phép và không bị chặn. Chỉ có tác dụng trên máy chủ và không chia sẻ cho client."
+"wireguardDesc" = "Khi có UDP mask, client WireGuard thông thường không kết nối được: client cần cùng các mask đó, như outbound WireGuard của Xray."
 "noisePacketDesc" = "Array: các giá trị byte phân tách bằng dấu phẩy, ví dụ 22,3,1"
 "content" = "Nội dung"
 "fixed" = "Cố định"
@@ -504,6 +530,14 @@
 "portMappingTimeout" = "Thời gian chờ ánh xạ (giây)"
 "portMappingLifetime" = "Thời hạn ánh xạ (giây)"
 "realmTlsDesc" = "Cấu hình TLS tùy chọn cho máy chủ trung gian, dạng JSON như tlsSettings"
+"turnServers" = "Máy chủ TURN"
+"turnServersDesc" = "Các relay chuyển UDP của outbound này, được thử theo thứ tự. Chỉ hỗ trợ TURN qua UDP; không có cổng thì dùng 3478. Relay phải kết nối được tới máy chủ đích."
+"turnTimeout" = "Thời gian chờ yêu cầu (ms)"
+"turnLifetime" = "Thời hạn cấp phát (giây)"
+"turnIdle" = "Thời gian chờ nhàn rỗi (giây)"
+"turnNoChannelBind" = "Không dùng Channel Bind"
+"turnNoChannelBindDesc" = "Gửi mọi gói bằng Send/Data indication, cho các relay có channel binding không hoạt động. Tốn thêm dung lượng cho mỗi gói."
+"proxyProtocolDesc" = "Gửi địa chỉ của client đang kết nối trước mỗi kết nối TCP, cho máy chủ yêu cầu PROXY protocol. Hãy để ở cuối danh sách để header được gửi đi đầu tiên."
 "mkcpHeader" = "Header"
 "mkcpPasswordDesc" = "Đặt để mã hóa bằng AES-128-GCM; để trống cho định dạng mKCP gốc"
 "xmcProfiles" = "Hồ sơ Minecraft"
@@ -512,6 +546,13 @@
 "xmcHostnameDesc" = "Địa chỉ máy chủ client gửi trong handshake Minecraft; để trống dùng địa chỉ thật"
 "bbrProfile" = "Hồ sơ BBR"
 "bbrProfileDesc" = "Cấu hình sẵn cho BBR, dùng khi BBR điều khiển tắc nghẽn: với bbr, với brutal khi quay về BBR, và mặc định trên XHTTP/3"
+"reuse" = "Dùng lại"
+"transform" = "Biến đổi"
+"capture" = "Lưu với tên"
+"mode" = "Chế độ"
+"packetSize" = "Kích thước gói"
+"lengths" = "Độ dài"
+"delays" = "Độ trễ"
 
 [pages.inbounds.stream.hysteria]
 "authPassword" = "Mật khẩu xác thực"
@@ -528,8 +569,8 @@
 
 [pages.inbounds.stream.xdrive]
 "service" = "Dịch vụ lưu trữ"
-"serviceDesc" = "Hai đầu trao đổi dữ liệu qua kho lưu trữ này và phải dùng cùng dịch vụ và thư mục. Thông tin xác thực nằm ở client nên chỉ dùng cho mục đích tự host. Hãy bật mux ở outbound"
-"requirements" = "XDRIVE chỉ hoạt động với mã hóa VLESS (decryption ở inbound, encryption ở outbound), không có flow và phải bật mux ở outbound."
+"serviceDesc" = "Hai đầu trao đổi dữ liệu qua kho lưu trữ này và phải dùng cùng dịch vụ và thư mục. Thông tin xác thực nằm ở client nên chỉ dùng cho mục đích tự host."
+"requirements" = "XDRIVE chỉ hoạt động với mã hóa VLESS (decryption ở inbound, encryption ở outbound) và không có flow. Hai đầu cần cùng phiên bản Xray: v26.12.22 không kết nối được với bản cũ hơn."
 "remoteFolder" = "Thư mục từ xa"
 "remoteFolderDesc" = "Google Drive: ID thư mục. Local: đường dẫn thư mục. Template: dùng qua {folder}"
 "secrets" = "Khóa bí mật"
@@ -544,6 +585,13 @@
 "eagerWindowMs" = "Cửa sổ Eager (ms)"
 "holeTimeoutMs" = "Thời gian chờ Hole (ms)"
 "sessionTtlSeconds" = "TTL phiên (giây)"
+"serviceConnection" = "Kết nối tới dịch vụ"
+"frontAddress" = "Địa chỉ kết nối"
+"frontPort" = "Cổng kết nối"
+"s3Endpoint" = "Endpoint"
+"s3Region" = "Vùng ký"
+"s3Bucket" = "Bucket"
+"s3PathStyle" = "Địa chỉ kiểu path"
 
 [pages.inbounds.masque]
 "address" = "Địa chỉ đường hầm"
@@ -557,17 +605,13 @@
 "xVer" = "xVer"
 "visionPreConnect" = "Vision Pre-Connect"
 "visionSeed" = "Vision Seed"
-"udpOverTCP" = "UDP over TCP"
 "followRedirect" = "Theo Redirect"
 "allowTransparent" = "Cho phép Transparent"
-"ivCheck" = "IV Check"
 "noKernelTun" = "Không Kernel Tun"
 "peers" = "Peers"
 "keepAlive" = "Keep Alive"
-"workers" = "Workers"
 
 [pages.xray.rule]
-"domainMatcher" = "Domain Matcher"
 "attributes" = "Thuộc tính"
 "inboundTags" = "Tag Inbound"
 "outboundTag" = "Tag Outbound"
@@ -749,6 +793,8 @@
 "edit" = "Chỉnh sửa quy tắc"
 "useComma" = "Các mục được phân tách bằng dấu phẩy"
 "balancer" = "Cân bằng"
+"process" = "Tiến trình"
+"webhookDedup" = "Chống trùng lặp webhook (s)"
 
 [pages.xray.outbound]
 "addOutbound" = "Thêm Đầu vào"
@@ -806,7 +852,7 @@
 "autoSystemDnsToGateway" = "DNS hệ thống tới Gateway"
 "autoSystemDnsToGatewayDesc" = "Chỉ Linux: trỏ DNS hệ thống tới địa chỉ gateway của TUN. Cần có gateway"
 "autoSystemWfpBlockLeak" = "Chặn rò rỉ (WFP)"
-"autoSystemWfpBlockLeakDesc" = "Chỉ Windows, cần Tuyến hệ thống: \"dns\" chỉ cho DNS đi qua TUN (cần DNS), \"misconfigtun\" chặn phiên bản IP không có tuyến tới TUN"
+"autoSystemWfpBlockLeakDesc" = "Chỉ Windows, cần System Routes: chỉ cho các mục này đi qua TUN. \"dns\" (cần DNS) và \"windnsclient\" cho DNS, \"all\" hoặc \"allexceptlan\", \"icmp\", \"tcp\" hoặc \"udp\" kèm cổng hoặc dải như \"tcp/853\", cổng riêng như \"53\", và CIDR phía trước như \"1.1.1.0/24:53\"; \"misconfigtun\" chặn phiên bản IP không có tuyến tới TUN"
 
 [pages.xray.metrics]
 "title" = "Số liệu"
@@ -834,6 +880,22 @@
 "hosts" = "Hosts"
 "hostsDesc" = "Ánh xạ tên miền tới IP tĩnh hoặc tên miền khác (phân tách bằng dấu phẩy)."
 "addHost" = "Thêm Host"
+"clientIp" = "IP máy khách"
+"clientIpDesc" = "Gửi tới máy chủ DNS dưới dạng EDNS client subnet"
+"disableCache" = "Tắt bộ nhớ đệm"
+"disableCacheDesc" = "Luôn truy vấn thay vì trả lời từ bộ nhớ đệm"
+"serveStale" = "Trả lời bản cũ"
+"serveStaleDesc" = "Trả lời từ mục đã hết hạn trong khi làm mới"
+"serveExpiredTTL" = "TTL hết hạn"
+"serveExpiredTTLDesc" = "Số giây mục hết hạn vẫn được dùng; 0 là không giới hạn"
+"useSystemHosts" = "Dùng hosts hệ thống"
+"useSystemHostsDesc" = "Trả lời cả từ tệp hosts của hệ thống"
+"disableFallback" = "Tắt fallback"
+"disableFallbackDesc" = "Không hỏi máy chủ khác khi máy chủ khớp không trả lời"
+"disableFallbackIfMatch" = "Tắt fallback khi khớp"
+"disableFallbackIfMatchDesc" = "Không fallback khi tên miền đã khớp một máy chủ"
+"enableParallelQuery" = "Truy vấn song song"
+"enableParallelQueryDesc" = "Hỏi các máy chủ cùng lúc và lấy câu trả lời đầu tiên"
 
 [pages.xray.fakedns]
 "add" = "Thêm DNS giả"

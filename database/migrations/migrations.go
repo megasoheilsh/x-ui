@@ -15,6 +15,16 @@ const (
 	VersionSSKeys    = 9
 	VersionXDNS      = 10
 	VersionXDrive    = 11
+	VersionUDPMasks  = 12
+	VersionInsecure  = 13
+	VersionXHTTP     = 14
+	VersionUplink    = 15
+	VersionVLESSEnc  = 16
+	VersionFlatOut   = 17
+	VersionECHQuery  = 18
+	VersionDNSRules  = 19
+	VersionFreedom   = 20
+	VersionCore2612  = 21
 )
 
 type migration struct {
@@ -33,6 +43,16 @@ var registry = []migration{
 	{VersionSSKeys, migrateV009ShadowsocksKeys},
 	{VersionXDNS, migrateV010XDNS},
 	{VersionXDrive, migrateV011XDrive},
+	{VersionUDPMasks, migrateV012UDPMaskOrder},
+	{VersionInsecure, migrateV013AllowInsecure},
+	{VersionXHTTP, migrateV014XHTTPSession},
+	{VersionUplink, migrateV015XHTTPUplink},
+	{VersionVLESSEnc, migrateV016VLESSEncryption},
+	{VersionFlatOut, migrateV017FlatOutbounds},
+	{VersionECHQuery, migrateV018ECHForceQuery},
+	{VersionDNSRules, migrateV019DNSRules},
+	{VersionFreedom, migrateV020Freedom},
+	{VersionCore2612, migrateV021OutboundCore},
 }
 
 func Run(db *gorm.DB) error {

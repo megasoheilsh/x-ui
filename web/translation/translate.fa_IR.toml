@@ -205,6 +205,8 @@
 "copyLink" = "کپی لینک"
 "exportInbound" = "استخراج ورودی"
 "importInbound" = "افزودن یک ورودی"
+"extraPorts" = "پورت‌های اضافه"
+"extraPortsDesc" = "پورت‌ها یا بازه‌های دیگری که این ورودی روی آن‌ها گوش می‌دهد، جدا با کاما؛ مثلاً بازه پورت‌هاپینگ Hysteria. لینک‌ها همان پورت بالا را دارند."
 
 [pages.routingRules]
 "title" = "مسیریابی"
@@ -219,7 +221,7 @@
 "obtain" = "دریافت قوانین مسیریابی ناموفق بود"
 
 [pages.outbounds]
-"finalRules" = "قوانین نهایی"
+"firewall" = "فایروال"
 "action" = "اقدام"
 "blockDelay" = "تأخیر مسدودسازی (ثانیه)"
 "title" = "خروجی‌ها"
@@ -239,16 +241,12 @@
 "testSuccess" = "در دسترس"
 "testFailed" = "در دسترس نیست"
 "obtain" = "دریافت خروجی‌ها ناموفق بود"
-"strategy" = "استراتژی"
 "redirect" = "تغییر مسیر"
 "fragment" = "فرگمنت"
 "packets" = "بسته‌ها"
 "length" = "طول"
 "interval" = "بازه"
-"noises" = "نویزها"
 "responseType" = "نوع پاسخ"
-"nonIPQueries" = "کوئری‌های غیر IP"
-"blockTypes" = "نوع‌های مسدودشده"
 "inboundTag" = "برچسب ورودی"
 "version" = "نسخه"
 "uploadSpeed" = "سرعت آپلود"
@@ -278,9 +276,17 @@
 "concurrency" = "تعداد همزمان"
 "xudpConcurrency" = "تعداد همزمان xudp"
 "xudpUDP443" = "xudp UDP 443"
+"maxReuseTimes" = "حداکثر دفعات استفاده مجدد"
+"xudpMaxReuseTimes" = "حداکثر دفعات استفاده مجدد xudp"
+"maxReuseTimesDesc" = "تعداد اتصال‌هایی که یک اتصال مالتی‌پلکس حمل می‌کند تا اتصال تازه‌ای باز شود. مقدار 0 یعنی پیش‌فرض هسته، 1024."
 "pinnedSha256" = "اثرانگشت SHA256 را وارد کنید (base64)"
 "customResponseData" = "پاسخ دلخواه"
 "customResponseDataDesc" = "Base64 بایت‌هایی که پیش از بستن اتصال برگردانده می‌شوند، مثلاً یک پاسخ خام HTTP"
+"dnsRules" = "قوانین"
+"dnsAction" = "عملکرد"
+"dnsQType" = "نوع‌های Query"
+"dnsRCode" = "کد پاسخ"
+"blockLogLevel" = "سطح لاگ"
 
 [pages.client]
 "add" = "کاربر جدید"
@@ -355,6 +361,10 @@
 "downloadSettingsDesc" = "جداسازی بالادست/پایین‌دست XHTTP. وقتی فعال است، JSON زیر از طریق «extra.downloadSettings» با کلاینت‌ها به اشتراک گذاشته می‌شود. باید یک شیء streamSettings کامل باشد (address، port، network، security، tlsSettings/realitySettings، xhttpSettings، sockopt). مسیر xhttpSettings.path داخلی باید با مسیر آپلود یکسان باشد."
 "downloadJSON" = "JSON دانلود"
 "hostHeaderForbidden" = "هدر «Host» در اینجا مجاز نیست؛ از فیلد Host بالا استفاده کنید."
+"sessionIDTable" = "جدول کاراکتر Session ID"
+"sessionIDLength" = "طول Session ID"
+"h2Params" = "پارامترهای HTTP/2"
+"h2ParamsDesc" = "تنظیمات HTTP/2 سرور به‌صورت JSON، فیلدهای http.HTTP2Config در Go؛ زمان‌ها به نانوثانیه"
 
 [pages.inbounds.stream.tls]
 "sni" = "SNI"
@@ -364,15 +374,16 @@
 "uTLS" = "uTLS"
 "allowInsecure" = "اجازه به اتصال ناامن"
 "rejectUnknownSni" = "رد SNI ناشناخته"
-"disableSystemRoot" = "غیرفعال کردن Root سیستم"
 "sessionResumption" = "از سرگیری Session"
 "ocspStapling" = "OCSP Stapling"
 "echKey" = "کلید ECH"
 "echConfig" = "تنظیمات ECH"
-"echForceQuery" = "اجبار به Query در ECH"
 "curvePreferences" = "ترجیح منحنی‌ها"
 "masterKeyLog" = "لاگ کلید اصلی (Master Key)"
 "echSockopt" = "Sockopt مربوط به ECH"
+"usage" = "کاربرد"
+"oneTimeLoading" = "بارگذاری یک‌باره"
+"buildChain" = "ساخت زنجیره"
 
 [pages.inbounds.stream.reality]
 "show" = "نمایش"
@@ -388,6 +399,9 @@
 "afterBytes" = "پس از (بایت)"
 "bytesPerSec" = "بایت بر ثانیه"
 "burstBytesPerSec" = "بایت انفجاری بر ثانیه"
+"minClientVer" = "حداقل نسخه کلاینت"
+"maxClientVer" = "حداکثر نسخه کلاینت"
+"maxTimeDiff" = "حداکثر اختلاف زمان (میلی‌ثانیه)"
 
 [pages.inbounds.stream.sockopt]
 "sockopt" = "Sockopt"
@@ -413,15 +427,23 @@
 "dialerProxy" = "Dialer Proxy"
 "interfaceName" = "نام Interface"
 "trustedXForwardedFor" = "Trusted X-Forwarded-For"
+"tcpFastOpen" = "TCP Fast Open"
 
 [pages.inbounds.stream.sniffing]
 "metadataOnly" = "فقط Metadata"
 "routeOnly" = "فقط Route"
+"ipsExcluded" = "IPهای مستثنی"
+"domainsExcluded" = "دامنه‌های مستثنی"
 
 [pages.inbounds.stream.grpc]
 "serviceName" = "نام سرویس"
 "authority" = "Authority"
 "multiMode" = "Multi Mode"
+"userAgent" = "User Agent"
+"idleTimeout" = "زمان بیکاری (ثانیه)"
+"healthCheckTimeout" = "زمان بررسی سلامت (ثانیه)"
+"permitWithoutStream" = "Keepalive بدون Stream"
+"initialWindowsSize" = "اندازه اولیه پنجره"
 
 [pages.inbounds.stream.kcp]
 "tti" = "TTI (میلی‌ثانیه)"
@@ -474,6 +496,9 @@
 "recordTypes" = "نوع رکوردها"
 "recordTypesDesc" = "برای مقدار پیش‌فرض خالی بگذارید: TXT در کلاینت، و A، CNAME، TXT و AAAA در سرور."
 "edns0" = "EDNS0"
+"alphabet" = "الفبا"
+"alphabetDesc" = "۳۲ حرف یا رقم متفاوت که داده را در نام‌های پرس‌وجو حمل می‌کنند. بعضی فایروال‌ها، مثل فایروال ایران، وقتی نام‌ها شبیه base32 (حالت پیش‌فرض) باشند UDP/53 را قطع می‌کنند؛ آیکون یک الفبای غیر از آن می‌سازد. الفبا باید در دو طرف یکی باشد و هر دو طرف Xray v26.12.22 یا جدیدتر می‌خواهند."
+"alphabetInvalid" = "۳۲ حرف انگلیسی یا رقم متفاوت وارد کنید"
 "extraPoll" = "Poll اضافی"
 "dgram" = "ICMP بدون دسترسی روت (DGRAM)"
 "ips" = "آی‌پی‌ها"
@@ -492,6 +517,7 @@
 "filterAllowed" = "IPهای مبدأ مجاز"
 "filterBlocked" = "IPهای مبدأ مسدود"
 "filterDesc" = "فقط این IPهای مبدأ به اینباند می‌رسند: IP، CIDR یا لیست‌های geoip:. اگر هر دو لیست باشند، مبدأ باید مجاز و غیرمسدود باشد. فقط روی سرور اثر دارد و با کلاینت‌ها به اشتراک گذاشته نمی‌شود."
+"wireguardDesc" = "تا وقتی ماسک UDP تنظیم شده، کلاینت‌های معمولی WireGuard وصل نمی‌شوند: کلاینت باید همین ماسک‌ها را داشته باشد، مثل اوت‌باند WireGuard در Xray."
 "noisePacketDesc" = "Array: مقادیر بایت جداشده با کاما، مثلاً 22,3,1"
 "content" = "محتوا"
 "fixed" = "ثابت"
@@ -504,6 +530,14 @@
 "portMappingTimeout" = "مهلت نگاشت (ثانیه)"
 "portMappingLifetime" = "عمر نگاشت (ثانیه)"
 "realmTlsDesc" = "تنظیمات اختیاری TLS برای سرور واسط، به شکل JSON مثل tlsSettings"
+"turnServers" = "سرورهای TURN"
+"turnServersDesc" = "رله‌هایی که UDP این اوتباند از آن‌ها عبور می‌کند و به ترتیب امتحان می‌شوند. فقط TURN روی UDP کار می‌کند و بدون پورت 3478 در نظر گرفته می‌شود. رله باید به سرور مقصد دسترسی داشته باشد."
+"turnTimeout" = "مهلت درخواست (میلی‌ثانیه)"
+"turnLifetime" = "عمر تخصیص (ثانیه)"
+"turnIdle" = "مهلت بیکاری (ثانیه)"
+"turnNoChannelBind" = "بدون Channel Bind"
+"turnNoChannelBindDesc" = "همه بسته‌ها با Send/Data indication فرستاده می‌شوند، برای رله‌هایی که channel binding در آن‌ها کار نمی‌کند. سربار هر بسته بیشتر می‌شود."
+"proxyProtocolDesc" = "آدرس کلاینت متصل را پیش از هر اتصال TCP می‌فرستد، برای سروری که انتظار PROXY protocol دارد. آن را آخر لیست نگه دارید تا هدر اولین چیزی باشد که فرستاده می‌شود."
 "mkcpHeader" = "هدر"
 "mkcpPasswordDesc" = "برای رمزنگاری AES-128-GCM مقدار بدهید؛ برای قالب اصلی mKCP خالی بگذارید"
 "xmcProfiles" = "پروفایل‌های Minecraft"
@@ -512,6 +546,13 @@
 "xmcHostnameDesc" = "آدرس سروری که کلاینت در handshake ماینکرافت می‌فرستد؛ خالی یعنی آدرس واقعی"
 "bbrProfile" = "پروفایل BBR"
 "bbrProfileDesc" = "پیش‌تنظیم BBR که هر جا BBR کنترل ازدحام را بر عهده دارد استفاده می‌شود: با bbr، با brutal وقتی به BBR برمی‌گردد، و به‌صورت پیش‌فرض در XHTTP/3"
+"reuse" = "استفاده مجدد"
+"transform" = "تبدیل"
+"capture" = "ذخیره با نام"
+"mode" = "حالت"
+"packetSize" = "اندازه بسته"
+"lengths" = "طول‌ها"
+"delays" = "تأخیرها"
 
 [pages.inbounds.stream.hysteria]
 "authPassword" = "رمز احراز هویت"
@@ -528,8 +569,8 @@
 
 [pages.inbounds.stream.xdrive]
 "service" = "سرویس ذخیره‌سازی"
-"serviceDesc" = "دو طرف از طریق این فضای ذخیره‌سازی داده رد و بدل می‌کنند و باید سرویس و پوشه یکسان داشته باشند. اطلاعات ورود روی کلاینت قرار می‌گیرد، پس فقط برای استفاده شخصی مناسب است. روی اوت‌باند mux را فعال کنید"
-"requirements" = "XDRIVE فقط با رمزنگاری VLESS کار می‌کند (decryption در اینباند و encryption در اوت‌باند)، بدون flow، و با mux فعال در اوت‌باند."
+"serviceDesc" = "دو طرف از طریق این فضای ذخیره‌سازی داده رد و بدل می‌کنند و باید سرویس و پوشه یکسان داشته باشند. اطلاعات ورود روی کلاینت قرار می‌گیرد، پس فقط برای استفاده شخصی مناسب است."
+"requirements" = "XDRIVE فقط با رمزنگاری VLESS کار می‌کند (decryption در اینباند و encryption در اوت‌باند) و بدون flow. نسخه Xray دو طرف باید یکی باشد: v26.12.22 با نسخه‌های قدیمی‌تر ارتباط برقرار نمی‌کند."
 "remoteFolder" = "پوشه راه دور"
 "remoteFolderDesc" = "Google Drive: شناسه پوشه. Local: مسیر یک پوشه. Template: با {folder} در دسترس است"
 "secrets" = "کلیدها"
@@ -544,6 +585,13 @@
 "eagerWindowMs" = "پنجره Eager (ms)"
 "holeTimeoutMs" = "مهلت Hole (ms)"
 "sessionTtlSeconds" = "عمر نشست (ثانیه)"
+"serviceConnection" = "اتصال به سرویس"
+"frontAddress" = "آدرس اتصال"
+"frontPort" = "پورت اتصال"
+"s3Endpoint" = "Endpoint"
+"s3Region" = "Region امضا"
+"s3Bucket" = "Bucket"
+"s3PathStyle" = "آدرس‌دهی Path-Style"
 
 [pages.inbounds.masque]
 "address" = "آدرس‌های تونل"
@@ -557,17 +605,13 @@
 "xVer" = "xVer"
 "visionPreConnect" = "Vision Pre-Connect"
 "visionSeed" = "Vision Seed"
-"udpOverTCP" = "UDP بر روی TCP"
 "followRedirect" = "دنبال کردن Redirect"
 "allowTransparent" = "اجازه Transparent"
-"ivCheck" = "بررسی IV"
 "noKernelTun" = "بدون Kernel Tun"
 "peers" = "Peerها"
 "keepAlive" = "Keep Alive"
-"workers" = "Workerها"
 
 [pages.xray.rule]
-"domainMatcher" = "Domain Matcher"
 "attributes" = "صفات"
 "inboundTags" = "تگ‌های ورودی"
 "outboundTag" = "تگ خروجی"
@@ -749,6 +793,8 @@
 "edit" = "ویرایش قانون"
 "useComma" = "موارد جداشده با کاما"
 "balancer" = "بالانسر"
+"process" = "پردازه"
+"webhookDedup" = "حذف تکرار Webhook (ثانیه)"
 
 [pages.xray.outbound]
 "addOutbound" = "افزودن خروجی"
@@ -806,7 +852,7 @@
 "autoSystemDnsToGateway" = "DNS سیستم به Gateway"
 "autoSystemDnsToGatewayDesc" = "فقط لینوکس: DNS سیستم را روی آدرس Gateway رابط TUN تنظیم می‌کند. Gateway لازم است"
 "autoSystemWfpBlockLeak" = "جلوگیری از نشت (WFP)"
-"autoSystemWfpBlockLeakDesc" = "فقط ویندوز و نیازمند مسیرهای سیستم: \"dns\" فقط اجازه DNS از طریق TUN را می‌دهد (DNS لازم است)، \"misconfigtun\" نسخه IP بدون مسیر به TUN را مسدود می‌کند"
+"autoSystemWfpBlockLeakDesc" = "فقط ویندوز و نیازمند مسیرهای سیستم: این‌ها را فقط از طریق TUN اجازه می‌دهد. \"dns\" (DNS لازم است) و \"windnsclient\" برای DNS، \"all\" یا \"allexceptlan\"، \"icmp\"، \"tcp\" یا \"udp\" با پورت یا بازه مثل \"tcp/853\"، پورت تنها مثل \"53\"، و CIDR جلوی هرکدام مثل \"1.1.1.0/24:53\"؛ \"misconfigtun\" نسخه IP بدون مسیر به TUN را مسدود می‌کند"
 
 [pages.xray.metrics]
 "title" = "متریک‌ها"
@@ -834,6 +880,22 @@
 "hosts" = "هاست‌ها"
 "hostsDesc" = "نگاشت دامنه به IP ثابت یا دامنهٔ دیگر (با کاما جدا کنید)"
 "addHost" = "افزودن هاست"
+"clientIp" = "IP کلاینت"
+"clientIpDesc" = "به‌عنوان EDNS client subnet به سرورهای DNS فرستاده می‌شود"
+"disableCache" = "غیرفعال کردن کش"
+"disableCacheDesc" = "هر بار پرس‌وجو به‌جای پاسخ از کش"
+"serveStale" = "پاسخ از کش منقضی"
+"serveStaleDesc" = "پاسخ از رکوردهای منقضی‌شده در حین تازه‌سازی"
+"serveExpiredTTL" = "TTL منقضی"
+"serveExpiredTTLDesc" = "چند ثانیه رکورد منقضی هنوز قابل استفاده است؛ ۰ یعنی بدون محدودیت"
+"useSystemHosts" = "استفاده از hosts سیستم"
+"useSystemHostsDesc" = "پاسخ از فایل hosts سیستم هم"
+"disableFallback" = "غیرفعال کردن Fallback"
+"disableFallbackDesc" = "اگر سرورهای منطبق جواب ندادند، سراغ بقیه نرو"
+"disableFallbackIfMatch" = "بدون Fallback در صورت تطابق"
+"disableFallbackIfMatchDesc" = "وقتی دامنه با سروری منطبق شد، Fallback نکن"
+"enableParallelQuery" = "پرس‌وجوی هم‌زمان"
+"enableParallelQueryDesc" = "از سرورها هم‌زمان بپرس و اولین پاسخ را بگیر"
 
 [pages.xray.fakedns]
 "add" = "افزودن دی‌ان‌اس جعلی"

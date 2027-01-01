@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -174,9 +175,33 @@ func TestShadowsocksEncodesTheRightPassword(t *testing.T) {
 // Xray's share link standard carries the whole finalmask as JSON in "fm", and
 // port hopping, which the inbound keeps as quicParams.udpHop for share links,
 // has to reach the client as the udphop mask.
+// Xray-core only accepts the udphop mask, which opens its own sockets, at the
+// end of the "udp" list, so next to another UDP mask it has to come last.
+func TestLinkPutsUDPHopMaskLast(t *testing.T) {
+	stream := `{"network":"kcp","finalmask":{
+		"udp":[{"type":"salamander","settings":{"password":"p"}}],
+		"quicParams":{"udpHop":{"ports":"20000-30000"}}}}`
+	link := testService().getLink(inboundFor("vless", `{"clients":[{"id":"11111111-2222-3333-4444-555555555555","email":"e"}]}`, stream), "e")
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("unparsable link %q", link)
+	}
+	var fm map[string]any
+	if err := json.Unmarshal([]byte(parsed.Query().Get("fm")), &fm); err != nil {
+		t.Fatalf("fm is not JSON in %s", link)
+	}
+	var want map[string]any
+	json.Unmarshal([]byte(`{"udp":[
+		{"type":"salamander","settings":{"password":"p"}},
+		{"type":"udphop","settings":{"mode":"intervalLocal,intervalRemote","remotePorts":"20000-30000"}}]}`), &want)
+	if !reflect.DeepEqual(fm, want) {
+		t.Errorf("fm = %v, want %v", fm, want)
+	}
+}
+
 func TestLinksCarryFinalmask(t *testing.T) {
 	stream := `{"network":"xhttp","xhttpSettings":{"path":"/x","mode":"auto"},"finalmask":{
-		"tcp":[{"type":"header-custom","settings":{"clients":[[{"type":"hex","packet":"0d0a"}]]}}],
+		"tcp":[{"type":"filter","settings":{"allowedSourceIPs":["10.0.0.0/8"]}},{"type":"header-custom","settings":{"clients":[[{"type":"hex","packet":"0d0a"}]]}}],
 		"quicParams":{"congestion":"bbr","udpHop":{"ports":"20000-30000"}}}}`
 	service := testService()
 	for _, protocol := range []model.Protocol{"vless", "trojan", "shadowsocks"} {
@@ -203,5 +228,90 @@ func TestLinksCarryFinalmask(t *testing.T) {
 	plain := service.getLink(inboundFor("vless", `{"clients":[{"id":"11111111-2222-3333-4444-555555555555","email":"e"}]}`, `{"network":"tcp"}`), "e")
 	if strings.Contains(plain, "fm=") {
 		t.Errorf("fm on an inbound without finalmask: %s", plain)
+	}
+}
+
+// A client reaches an ECH server only with its config list, so every link of
+// a TLS inbound that has one carries it as "ech". The pinned certificate hash
+// goes out as Xray's "pcs", except in Hysteria 2 links, whose clients read
+// only "pinSHA256".
+func TestLinksCarryECHAndPin(t *testing.T) {
+	const ech = "AFz+DQBYAAAgACChJGKLi6aEhSxieCW7+T1IredEW19NBo1c8IhYdKE1UAAk"
+	const pin = "d41f92f4d061fccb40a1ce4bfac4852cac0a62b76655511a695d9ef6fbe34458"
+	tls := `"security":"tls","tlsSettings":{"serverName":"t.example.com","settings":{"fingerprint":"chrome",
+		"echConfigList":"` + ech + `","pinnedPeerCertSha256":["` + pin + `"],"verifyPeerCertByName":"t.example.com"}}`
+	tests := []struct {
+		protocol model.Protocol
+		settings string
+		network  string
+		pinKey   string
+	}{
+		{"vmess", `{"clients":[{"id":"11111111-2222-3333-4444-555555555555","email":"e"}]}`, "tcp", "pcs"},
+		{"vless", `{"clients":[{"id":"11111111-2222-3333-4444-555555555555","email":"e"}]}`, "tcp", "pcs"},
+		{"trojan", `{"clients":[{"password":"tp","email":"e"}]}`, "tcp", "pcs"},
+		{"shadowsocks", `{"method":"aes-256-gcm","clients":[{"password":"cli","email":"e"}]}`, "tcp", "pcs"},
+		{"hysteria", `{"version":2,"clients":[{"auth":"a","email":"e"}]}`, "hysteria", "pinSHA256"},
+	}
+	for _, test := range tests {
+		t.Run(string(test.protocol), func(t *testing.T) {
+			link := testService().getLink(inboundFor(test.protocol, test.settings, `{"network":"`+test.network+`",`+tls+`}`), "e")
+			params := map[string]string{}
+			if rest, ok := strings.CutPrefix(link, "vmess://"); ok {
+				raw, err := base64.StdEncoding.DecodeString(rest)
+				if err != nil {
+					t.Fatalf("vmess link is not base64: %v", err)
+				}
+				var obj map[string]any
+				if err := json.Unmarshal(raw, &obj); err != nil {
+					t.Fatalf("vmess link is not JSON: %v", err)
+				}
+				for k, v := range obj {
+					if s, ok := v.(string); ok {
+						params[k] = s
+					}
+				}
+			} else {
+				parsed, err := url.Parse(link)
+				if err != nil {
+					t.Fatalf("unparsable link %q", link)
+				}
+				for k := range parsed.Query() {
+					params[k] = parsed.Query().Get(k)
+				}
+			}
+			if params["ech"] != ech {
+				t.Errorf("ech = %q in %s", params["ech"], link)
+			}
+			if params[test.pinKey] != pin {
+				t.Errorf("%s = %q in %s", test.pinKey, params[test.pinKey], link)
+			}
+			for _, other := range []string{"pcs", "pinSHA256"} {
+				if other != test.pinKey && params[other] != "" {
+					t.Errorf("unexpected %s in %s", other, link)
+				}
+			}
+			if params["vcn"] != "t.example.com" {
+				t.Errorf("vcn = %q in %s", params["vcn"], link)
+			}
+		})
+	}
+}
+
+// A raw inbound saved without a header has none, and the link has to say
+// "none": a client that takes the empty "type" over builds a header the core
+// refuses, and with it the whole config.
+func TestVmessLinkRawWithoutHeader(t *testing.T) {
+	link := testService().getLink(inboundFor("vmess", `{"clients":[{"id":"11111111-2222-3333-4444-555555555555","email":"e"}]}`,
+		`{"network":"tcp","security":"none","tcpSettings":{}}`), "e")
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(link, "vmess://"))
+	if err != nil {
+		t.Fatalf("vmess link is not base64: %v", err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatalf("vmess link is not JSON: %v", err)
+	}
+	if obj["type"] != "none" {
+		t.Errorf("type = %q, want none", obj["type"])
 	}
 }

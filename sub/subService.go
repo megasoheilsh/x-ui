@@ -181,7 +181,12 @@ func (s *SubService) genVmessLink(inbound *model.Inbound, email string) string {
 	case "tcp":
 		tcp, _ := stream["tcpSettings"].(map[string]interface{})
 		header, _ := tcp["header"].(map[string]interface{})
+		// a raw inbound saved without a header has none; an empty "type"
+		// makes the client's core refuse the whole config
 		typeStr, _ := header["type"].(string)
+		if typeStr == "" {
+			typeStr = "none"
+		}
 		obj["type"] = typeStr
 		if typeStr == "http" {
 			request := mapAt(header, "request")
@@ -266,6 +271,9 @@ func (s *SubService) genVmessLink(inbound *model.Inbound, email string) string {
 			}
 			if pcs := pinnedPeerCertSha256ToString(tlsSettings); pcs != "" {
 				obj["pcs"] = pcs
+			}
+			if ech := echConfigListOf(tlsSettings); ech != "" {
+				obj["ech"] = ech
 			}
 			if vcn, ok := searchKey(tlsSettings, "verifyPeerCertByName"); ok {
 				if vcnStr, _ := vcn.(string); vcnStr != "" {
@@ -469,6 +477,9 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 			}
 			if pcs := pinnedPeerCertSha256ToString(tlsSettings); pcs != "" {
 				params["pcs"] = pcs
+			}
+			if ech := echConfigListOf(tlsSettings); ech != "" {
+				params["ech"] = ech
 			}
 			if vcn, ok := searchKey(tlsSettings, "verifyPeerCertByName"); ok {
 				if vcnStr, _ := vcn.(string); vcnStr != "" {
@@ -713,6 +724,9 @@ func (s *SubService) genTrojanLink(inbound *model.Inbound, email string) string 
 			if pcs := pinnedPeerCertSha256ToString(tlsSettings); pcs != "" {
 				params["pcs"] = pcs
 			}
+			if ech := echConfigListOf(tlsSettings); ech != "" {
+				params["ech"] = ech
+			}
 			if vcn, ok := searchKey(tlsSettings, "verifyPeerCertByName"); ok {
 				if vcnStr, _ := vcn.(string); vcnStr != "" {
 					params["vcn"] = vcnStr
@@ -953,6 +967,9 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 			if pcs := pinnedPeerCertSha256ToString(tlsSettings); pcs != "" {
 				params["pcs"] = pcs
 			}
+			if ech := echConfigListOf(tlsSettings); ech != "" {
+				params["ech"] = ech
+			}
 			if vcn, ok := searchKey(tlsSettings, "verifyPeerCertByName"); ok {
 				if vcnStr, _ := vcn.(string); vcnStr != "" {
 					params["vcn"] = vcnStr
@@ -1086,6 +1103,19 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 			if asBool(insecure) {
 				params["insecure"] = "1"
 			}
+		}
+		// Hysteria 2 links pin the certificate with "pinSHA256"; they know
+		// nothing of Xray's "pcs".
+		if pin := pinnedPeerCertSha256ToString(tlsSettings); pin != "" {
+			params["pinSHA256"] = pin
+		}
+		if vcn, ok := searchKey(tlsSettings, "verifyPeerCertByName"); ok {
+			if vcnStr, _ := vcn.(string); vcnStr != "" {
+				params["vcn"] = vcnStr
+			}
+		}
+		if ech := echConfigListOf(tlsSettings); ech != "" {
+			params["ech"] = ech
 		}
 	}
 
@@ -1317,7 +1347,8 @@ func addFinalMaskParam(params map[string]string, stream map[string]interface{}) 
 		return
 	}
 	xray.MoveUDPHopToMask(clientStream)
-	xray.DropFilterMasks(clientStream)
+	xray.SortUDPMasks(clientStream)
+	xray.DropServerMasks(clientStream)
 	fm, _ := clientStream["finalmask"].(map[string]interface{})
 	if len(fm) == 0 {
 		return
@@ -1337,6 +1368,10 @@ func buildXhttpExtraForShare(xhttp map[string]interface{}) map[string]interface{
 	}
 	cleaned := map[string]interface{}{}
 	for k, v := range extra {
+		// the server's own HTTP/2 settings are not for a client to apply
+		if k == "h2Params" {
+			continue
+		}
 		switch val := v.(type) {
 		case nil:
 			continue
@@ -1444,6 +1479,15 @@ func pinnedPeerCertSha256ToString(tlsSettings interface{}) string {
 		return v
 	}
 	return ""
+}
+
+// echConfigListOf returns the ECH config list an inbound gives its clients,
+// kept in the "settings" of its tlsSettings; a client needs it to reach a
+// server that takes ECH.
+func echConfigListOf(tlsSettings interface{}) string {
+	ech, _ := searchKey(tlsSettings, "echConfigList")
+	list, _ := ech.(string)
+	return list
 }
 
 func searchHost(headers interface{}) string {

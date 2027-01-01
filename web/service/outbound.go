@@ -58,7 +58,17 @@ func (s *OutboundService) AddOutbound(outbound *model.Outbound) (*model.Outbound
 	if exist {
 		return outbound, false, common.NewError("Tag already exists:", outbound.Tag)
 	}
-	if err = xray.CheckXDriveOutbound(outbound.Protocol, outbound.Settings, outbound.StreamSettings, outbound.Mux); err != nil {
+	// an import or the API can still bring what the core no longer reads
+	outbound.Settings, outbound.StreamSettings, outbound.Mux = xray.UpgradeOutboundJSON(
+		outbound.Protocol, outbound.Settings, outbound.StreamSettings, outbound.Mux)
+	if err = xray.CheckXDriveOutbound(outbound.Protocol, outbound.Settings, outbound.StreamSettings); err != nil {
+		return outbound, false, err
+	}
+	if err = xray.CheckOutboundTLS(outbound.StreamSettings); err != nil {
+		return outbound, false, err
+	}
+	outbound.StreamSettings = xray.NormalizeStreamJSON(outbound.StreamSettings)
+	if err = xray.CheckOutboundForCore(outbound.GenXrayOutboundConfig()); err != nil {
 		return outbound, false, err
 	}
 
@@ -124,7 +134,17 @@ func (s *OutboundService) UpdateOutbound(outbound *model.Outbound) (*model.Outbo
 	if exist {
 		return outbound, false, common.NewError("Tag already exists:", outbound.Tag)
 	}
-	if err = xray.CheckXDriveOutbound(outbound.Protocol, outbound.Settings, outbound.StreamSettings, outbound.Mux); err != nil {
+	// an import or the API can still bring what the core no longer reads
+	outbound.Settings, outbound.StreamSettings, outbound.Mux = xray.UpgradeOutboundJSON(
+		outbound.Protocol, outbound.Settings, outbound.StreamSettings, outbound.Mux)
+	if err = xray.CheckXDriveOutbound(outbound.Protocol, outbound.Settings, outbound.StreamSettings); err != nil {
+		return outbound, false, err
+	}
+	if err = xray.CheckOutboundTLS(outbound.StreamSettings); err != nil {
+		return outbound, false, err
+	}
+	outbound.StreamSettings = xray.NormalizeStreamJSON(outbound.StreamSettings)
+	if err = xray.CheckOutboundForCore(outbound.GenXrayOutboundConfig()); err != nil {
 		return outbound, false, err
 	}
 
@@ -203,15 +223,23 @@ func (s *OutboundService) GetOutboundSummariesJSON() (string, error) {
 	}
 	summaries := make([]map[string]interface{}, 0, len(outbounds))
 	for _, o := range outbounds {
-		var settings interface{}
+		var settings, stream interface{}
 		if len(o.Settings) > 0 {
 			json.Unmarshal([]byte(o.Settings), &settings)
 		}
+		if len(o.StreamSettings) > 0 {
+			json.Unmarshal([]byte(o.StreamSettings), &stream)
+		}
+		// whole enough for the page to save one back without losing anything
 		summaries = append(summaries, map[string]interface{}{
-			"id":       o.Id,
-			"tag":      o.Tag,
-			"protocol": o.Protocol,
-			"settings": settings,
+			"id":             o.Id,
+			"tag":            o.Tag,
+			"protocol":       o.Protocol,
+			"settings":       settings,
+			"streamSettings": stream,
+			"sendThrough":    o.SendThrough,
+			"mux":            o.Mux,
+			"targetStrategy": o.TargetStrategy,
 		})
 	}
 	result, _ := json.Marshal(summaries)

@@ -15,6 +15,7 @@ const Protocols = {
 };
 
 const SSMethods = {
+    AES_128_GCM: 'aes-128-gcm',
     AES_256_GCM: 'aes-256-gcm',
     CHACHA20_POLY1305: 'chacha20-poly1305',
     CHACHA20_IETF_POLY1305: 'chacha20-ietf-poly1305',
@@ -72,12 +73,11 @@ const OutboundDomainStrategies = [
 ];
 
 
+// "none" and "zero" are gone from Xray-core, which reads both as "auto"
 const USERS_SECURITY = {
     AES_128_GCM: "aes-128-gcm",
     CHACHA20_POLY1305: "chacha20-poly1305",
     AUTO: "auto",
-    NONE: "none",
-    ZERO: "zero",
 };
 
 const MODE_OPTION = {
@@ -262,17 +262,36 @@ class KcpStreamSettings extends CommonClass {
     }
 }
 
+// Request headers as the WebSocket and HTTPUpgrade transports take them, a
+// name to one value, edited as a list.
+const RequestHeaders = {
+    fromJson: (headers) => Object.entries(headers || {}).map(([name, value]) => ({ name, value: String(value) })),
+    toJson: (headers) => {
+        const out = Object.fromEntries((headers || []).filter(h => h.name && h.value).map(h => [h.name, h.value]));
+        return Object.keys(out).length > 0 ? out : undefined;
+    },
+};
+
 class WsStreamSettings extends CommonClass {
     constructor(
         path = '/', 
         host = '',
         heartbeatPeriod = 0,
-
+        headers = [],
     ) {
         super();
         this.path = path;
         this.host = host;
         this.heartbeatPeriod = heartbeatPeriod;
+        this.headers = headers;
+    }
+
+    addHeader(name = '', value = '') {
+        this.headers.push({ name, value });
+    }
+
+    removeHeader(index) {
+        this.headers.splice(index, 1);
     }
 
     static fromJson(json = {}) {
@@ -280,6 +299,7 @@ class WsStreamSettings extends CommonClass {
             json.path,
             json.host,
             json.heartbeatPeriod,
+            RequestHeaders.fromJson(json.headers),
         );
     }
 
@@ -287,7 +307,8 @@ class WsStreamSettings extends CommonClass {
         return {
             path: CommonClass.shrinkObject(this.path),
             host: CommonClass.shrinkObject(this.host),
-            heartbeatPeriod: CommonClass.shrinkObject(this.heartbeatPeriod)
+            heartbeatPeriod: CommonClass.shrinkObject(this.heartbeatPeriod),
+            headers: RequestHeaders.toJson(this.headers),
         };
     }
 }
@@ -296,38 +317,66 @@ class GrpcStreamSettings extends CommonClass {
     constructor(
         serviceName = "",
         authority = "",
-        multiMode = false
+        multiMode = false,
+        userAgent = "",
+        idleTimeout = 0,
+        healthCheckTimeout = 0,
+        permitWithoutStream = false,
+        initialWindowsSize = 0,
     ) {
         super();
         this.serviceName = serviceName;
         this.authority = authority;
         this.multiMode = multiMode;
+        this.userAgent = userAgent;
+        this.idleTimeout = idleTimeout;
+        this.healthCheckTimeout = healthCheckTimeout;
+        this.permitWithoutStream = permitWithoutStream;
+        this.initialWindowsSize = initialWindowsSize;
     }
 
+    // the core's keys for the client's keepalive are in snake case
     static fromJson(json = {}) {
-        return new GrpcStreamSettings(json.serviceName, json.authority, json.multiMode);
+        return new GrpcStreamSettings(json.serviceName, json.authority, json.multiMode,
+            json.user_agent, json.idle_timeout, json.health_check_timeout,
+            json.permit_without_stream, json.initial_windows_size);
     }
 
     toJson() {
         return {
             serviceName: CommonClass.shrinkObject(this.serviceName),
             authority: CommonClass.shrinkObject(this.authority),
-            multiMode: this.multiMode ? true : undefined
+            multiMode: this.multiMode ? true : undefined,
+            user_agent: CommonClass.shrinkObject(this.userAgent),
+            idle_timeout: this.idleTimeout || undefined,
+            health_check_timeout: this.healthCheckTimeout || undefined,
+            permit_without_stream: this.permitWithoutStream ? true : undefined,
+            initial_windows_size: this.initialWindowsSize || undefined,
         }
     }
 }
 
 class HttpUpgradeStreamSettings extends CommonClass {
-    constructor(path = '/', host = '') {
+    constructor(path = '/', host = '', headers = []) {
         super();
         this.path = path;
         this.host = host;
+        this.headers = headers;
+    }
+
+    addHeader(name = '', value = '') {
+        this.headers.push({ name, value });
+    }
+
+    removeHeader(index) {
+        this.headers.splice(index, 1);
     }
 
     static fromJson(json = {}) {
         return new HttpUpgradeStreamSettings(
             json.path,
             json.host,
+            RequestHeaders.fromJson(json.headers),
         );
     }
 
@@ -335,6 +384,7 @@ class HttpUpgradeStreamSettings extends CommonClass {
         return {
             path: CommonClass.shrinkObject(this.path),
             host: CommonClass.shrinkObject(this.host),
+            headers: RequestHeaders.toJson(this.headers),
         };
     }
 }
@@ -355,6 +405,13 @@ class Xmux {
     }
 }
 
+// A length as the core reads it: a number, or a "from-to" range as text.
+function xhttpLength(value) {
+    const text = String(value ?? '').trim();
+    if (text === '') return undefined;
+    return /^\d+$/.test(text) ? Number(text) : text;
+}
+
 class XhttpExtraSettings extends CommonClass {
     constructor({
         headers = [],
@@ -365,8 +422,10 @@ class XhttpExtraSettings extends CommonClass {
         xPaddingPlacement = '',
         xPaddingMethod = '',
         uplinkHTTPMethod = '',
-        sessionPlacement = '',
-        sessionKey = '',
+        sessionIDPlacement = '',
+        sessionIDKey = '',
+        sessionIDTable = '',
+        sessionIDLength = '',
         seqPlacement = '',
         seqKey = '',
         uplinkDataPlacement = '',
@@ -377,6 +436,7 @@ class XhttpExtraSettings extends CommonClass {
         scMinPostsIntervalMs = "",
         xmux = undefined,
         downloadSettings = '',
+        h2Params = undefined,
     } = {}) {
         super();
         this.headers = headers;
@@ -387,8 +447,11 @@ class XhttpExtraSettings extends CommonClass {
         this.xPaddingPlacement = xPaddingPlacement;
         this.xPaddingMethod = xPaddingMethod;
         this.uplinkHTTPMethod = uplinkHTTPMethod;
-        this.sessionPlacement = sessionPlacement;
-        this.sessionKey = sessionKey;
+        this.sessionIDPlacement = sessionIDPlacement;
+        this.sessionIDKey = sessionIDKey;
+        this.sessionIDTable = sessionIDTable;
+        // edited as "from-to"; the core takes a number or such a range
+        this.sessionIDLength = sessionIDLength === undefined || sessionIDLength === null ? '' : String(sessionIDLength);
         this.seqPlacement = seqPlacement;
         this.seqKey = seqKey;
         this.uplinkDataPlacement = uplinkDataPlacement;
@@ -401,6 +464,8 @@ class XhttpExtraSettings extends CommonClass {
         this.downloadSettings = typeof downloadSettings === 'object' && downloadSettings !== null
             ? JSON.stringify(downloadSettings, null, 2)
             : (downloadSettings || '');
+        // HTTP/2 settings, Go's http.HTTP2Config; not in the form, only kept
+        this.h2Params = h2Params;
     }
 
     addHeader(name, value) {
@@ -452,11 +517,11 @@ class XhttpExtraSettings extends CommonClass {
             'headers',
             'xPaddingBytes', 'xPaddingObfsMode', 'xPaddingKey', 'xPaddingHeader',
             'xPaddingPlacement', 'xPaddingMethod',
-            'uplinkHTTPMethod', 'sessionPlacement', 'sessionKey',
+            'uplinkHTTPMethod', 'sessionIDPlacement', 'sessionIDKey', 'sessionIDTable', 'sessionIDLength',
             'seqPlacement', 'seqKey',
             'uplinkDataPlacement', 'uplinkDataKey', 'uplinkChunkSize',
             'scMaxEachPostBytes', 'noGRPCHeader', 'scMinPostsIntervalMs',
-            'xmux', 'downloadSettings',
+            'xmux', 'downloadSettings', 'h2Params',
         ];
         return keys.some(k => src[k] !== undefined && src[k] !== null);
     }
@@ -477,8 +542,10 @@ class XhttpExtraSettings extends CommonClass {
             xPaddingPlacement: json.xPaddingPlacement,
             xPaddingMethod: json.xPaddingMethod,
             uplinkHTTPMethod: json.uplinkHTTPMethod,
-            sessionPlacement: json.sessionPlacement,
-            sessionKey: json.sessionKey,
+            sessionIDPlacement: json.sessionIDPlacement,
+            sessionIDKey: json.sessionIDKey,
+            sessionIDTable: json.sessionIDTable,
+            sessionIDLength: json.sessionIDLength,
             seqPlacement: json.seqPlacement,
             seqKey: json.seqKey,
             uplinkDataPlacement: json.uplinkDataPlacement,
@@ -489,6 +556,7 @@ class XhttpExtraSettings extends CommonClass {
             scMinPostsIntervalMs: json.scMinPostsIntervalMs,
             xmux: json.xmux,
             downloadSettings: json.downloadSettings,
+            h2Params: json.h2Params,
         });
     }
 
@@ -516,8 +584,10 @@ class XhttpExtraSettings extends CommonClass {
             xPaddingPlacement: CommonClass.shrinkObject(this.xPaddingPlacement),
             xPaddingMethod: CommonClass.shrinkObject(this.xPaddingMethod),
             uplinkHTTPMethod: CommonClass.shrinkObject(this.uplinkHTTPMethod),
-            sessionPlacement: CommonClass.shrinkObject(this.sessionPlacement),
-            sessionKey: CommonClass.shrinkObject(this.sessionKey),
+            sessionIDPlacement: CommonClass.shrinkObject(this.sessionIDPlacement),
+            sessionIDKey: CommonClass.shrinkObject(this.sessionIDKey),
+            sessionIDTable: CommonClass.shrinkObject(this.sessionIDTable),
+            sessionIDLength: xhttpLength(this.sessionIDLength),
             seqPlacement: CommonClass.shrinkObject(this.seqPlacement),
             seqKey: CommonClass.shrinkObject(this.seqKey),
             uplinkDataPlacement: CommonClass.shrinkObject(this.uplinkDataPlacement),
@@ -528,6 +598,7 @@ class XhttpExtraSettings extends CommonClass {
             scMinPostsIntervalMs: CommonClass.shrinkObject(this.scMinPostsIntervalMs),
             xmux: Xmux.toJson(this.xmux),
             downloadSettings: CommonClass.shrinkObject(download),
+            h2Params: this.h2Params || undefined,
         };
     }
 }
@@ -573,8 +644,21 @@ class xHTTPStreamSettings extends CommonClass {
             path: CommonClass.shrinkObject(this.path),
             host: CommonClass.shrinkObject(this.host),
             mode: this.mode,
-            extra: this.extra ? this.extra.toJson() : undefined,
+            extra: this.extra ? this.extraJson() : undefined,
         };
+    }
+
+    // Xray-core refuses an uplinkDataPlacement other than auto, body, header
+    // and cookie, which an old share link can carry, and a header or cookie
+    // one outside packet-up mode, so neither is written.
+    extraJson() {
+        const extra = this.extra.toJson();
+        const placement = extra.uplinkDataPlacement;
+        if (placement !== undefined && !['auto', 'body', 'header', 'cookie'].includes(placement)
+            || this.mode !== 'packet-up' && ['header', 'cookie'].includes(placement)) {
+            delete extra.uplinkDataPlacement;
+        }
+        return extra;
     }
 }
 
@@ -583,7 +667,6 @@ class TlsStreamSettings extends CommonClass {
         serverName = '',
         alpn = [],
         fingerprint = '',
-        allowInsecure = false,
         echConfigList = '',
         verifyPeerCertByName = '',
         pinnedPeerCertSha256 = '',
@@ -591,12 +674,17 @@ class TlsStreamSettings extends CommonClass {
         masterKeyLog = '',
         echSockopt = undefined,
         useSystemCA = false,
+        minVersion = '',
+        maxVersion = '',
+        cipherSuites = '',
     ) {
         super();
+        this.minVersion = minVersion;
+        this.maxVersion = maxVersion;
+        this.cipherSuites = cipherSuites;
         this.serverName = serverName;
         this.alpn = alpn;
         this.fingerprint = fingerprint;
-        this.allowInsecure = allowInsecure == '1' || allowInsecure == true || allowInsecure === 'true';
         this.echConfigList = echConfigList;
         this.verifyPeerCertByName = verifyPeerCertByName;
         this.pinnedPeerCertSha256 = pinnedPeerCertSha256;
@@ -621,7 +709,6 @@ class TlsStreamSettings extends CommonClass {
             json.serverName,
             json.alpn,
             json.fingerprint,
-            json.allowInsecure,
             json.echConfigList,
             json.verifyPeerCertByName,
             json.pinnedPeerCertSha256,
@@ -629,19 +716,25 @@ class TlsStreamSettings extends CommonClass {
             json.masterKeyLog,
             ObjectUtil.isEmpty(json.echSockopt) ? undefined : SockoptStreamSettings.fromJson(json.echSockopt),
             json.useSystemCA,
+            json.minVersion,
+            json.maxVersion,
+            json.cipherSuites,
         );
     }
 
-    static fromLinkParams(params, defaultAlpn = []) {
+    // A link's "insecure"/"allowInsecure" is not taken over: Xray-core refuses
+    // "allowInsecure" and checks a self-signed server with a pinned hash or
+    // "vcn". Xray's links carry the hash as "pcs", Hysteria 2 links as
+    // "pinSHA256".
+    static fromLinkParams(params, defaultAlpn = [], pinParam = 'pcs') {
         const alpn = params.get('alpn');
         return new TlsStreamSettings(
             params.get('sni') ?? '',
             alpn ? alpn.split(',') : defaultAlpn,
             params.get('fp') ?? '',
-            params.get('insecure') ?? params.get('allowInsecure') ?? false,
             params.get('ech') ?? '',
             params.get('vcn') ?? '',
-            params.get('pcs') ?? '',
+            params.get(pinParam) ?? '',
         );
     }
 
@@ -650,7 +743,6 @@ class TlsStreamSettings extends CommonClass {
             serverName: CommonClass.shrinkObject(this.serverName),
             alpn: this.alpn.length > 0 ? this.alpn : undefined,
             fingerprint: CommonClass.shrinkObject(this.fingerprint),
-            allowInsecure: this.allowInsecure ? true : undefined,
             echConfigList: CommonClass.shrinkObject(this.echConfigList),
             verifyPeerCertByName: CommonClass.shrinkObject(this.verifyPeerCertByName),
             pinnedPeerCertSha256: CommonClass.shrinkObject(this.pinnedPeerCertSha256),
@@ -658,9 +750,22 @@ class TlsStreamSettings extends CommonClass {
             masterKeyLog: CommonClass.shrinkObject(this.masterKeyLog),
             echSockopt: this.echSockopt ? this.echSockopt.toJson() : undefined,
             useSystemCA: this.useSystemCA || undefined,
+            minVersion: CommonClass.shrinkObject(this.minVersion),
+            maxVersion: CommonClass.shrinkObject(this.maxVersion),
+            cipherSuites: CommonClass.shrinkObject(this.cipherSuites),
         };
     }
 }
+
+TlsStreamSettings.Versions = ['1.0', '1.1', '1.2', '1.3'];
+// TLS 1.2 suites only: Go picks the TLS 1.3 ones itself
+TlsStreamSettings.CipherSuites = [
+    'TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256', 'TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384',
+    'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256', 'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384',
+    'TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256', 'TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256',
+    'TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA', 'TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA',
+    'TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA', 'TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA',
+];
 
 class RealityStreamSettings extends CommonClass {
     constructor(
@@ -669,9 +774,11 @@ class RealityStreamSettings extends CommonClass {
         serverName = '',
         shortId = '',
         spiderX = '',
-        mldsa65Verify = ''
+        mldsa65Verify = '',
+        masterKeyLog = '',
     ) {
         super();
+        this.masterKeyLog = masterKeyLog;
         this.publicKey = publicKey;
         this.fingerprint = fingerprint;
         this.serverName = serverName;
@@ -687,6 +794,7 @@ class RealityStreamSettings extends CommonClass {
             json.shortId,
             json.spiderX,
             json.mldsa65Verify,
+            json.masterKeyLog,
         );
     }
     static fromLinkParams(params) {
@@ -707,6 +815,7 @@ class RealityStreamSettings extends CommonClass {
             shortId: this.shortId,
             spiderX: CommonClass.shrinkObject(this.spiderX),
             mldsa65Verify: CommonClass.shrinkObject(this.mldsa65Verify),
+            masterKeyLog: CommonClass.shrinkObject(this.masterKeyLog),
         };
     }
 };
@@ -754,8 +863,10 @@ class SockoptStreamSettings extends CommonClass {
         tcpWindowClamp = 0,
         interfaceName = "",
         customSockopt = [],
+        tcpFastOpen = false,
     ) {
         super();
+        this.tcpFastOpen = tcpFastOpen;
         this.dialerProxy = dialerProxy;
         this.tcpKeepAliveInterval = tcpKeepAliveInterval;
         this.tcpMptcp = tcpMptcp;
@@ -792,12 +903,14 @@ class SockoptStreamSettings extends CommonClass {
             json.tcpcongestion,
             json.tcpWindowClamp,
             json.interface,
-            json.customSockopt || []
+            json.customSockopt || [],
+            json.tcpFastOpen ?? false,
         );
     }
 
     toJson() {
         const result = {
+            tcpFastOpen: this.tcpFastOpen || undefined,
             dialerProxy: CommonClass.shrinkObject(this.dialerProxy),
             tcpKeepAliveInterval: CommonClass.shrinkObject(this.tcpKeepAliveInterval),
             tcpMptcp: this.tcpMptcp ? true : undefined,
@@ -869,8 +982,7 @@ class UdpMask extends CommonClass {
     _getDefaultSettings(type, settings = {}) {
         switch (type) {
             case 'salamander':
-                // "packetSize" (Gecko) has no field in the form, keep it as saved
-                return { ...settings, password: settings.password || '' };
+                return { ...settings, password: settings.password || '', packetSize: settings.packetSize ?? '' };
             case 'mkcp-legacy':
                 // no header: "value" is the AES-128-GCM password, empty for the
                 // original mKCP format; header "dns": "value" is the domain
@@ -886,10 +998,19 @@ class UdpMask extends CommonClass {
                     remoteIPs: settings.remoteIPs || [],
                     remotePorts: settings.remotePorts ?? '',
                 };
+            case 'turn':
+                // unset numbers stay undefined, so the form shows the core's defaults
+                return {
+                    servers: (settings.servers?.length ? settings.servers : [{}]).map(s => UdpMask.turnServerForForm(s)),
+                    timeout: settings.timeout || undefined,
+                    lifetime: settings.lifetime || undefined,
+                    idle: settings.idle || undefined,
+                    noChannelBind: !!settings.noChannelBind,
+                };
             case 'header-custom':
-                // "mode" has no field in the form, keep it as saved
                 return {
                     ...settings,
+                    mode: settings.mode || '',
                     client: (settings.client || []).map(i => UdpMask.customItemForForm(i)),
                     server: (settings.server || []).map(i => UdpMask.customItemForForm(i)),
                 };
@@ -940,7 +1061,7 @@ class UdpMask extends CommonClass {
         const legacy = [];
         const addType = (name, type) => {
             const known = domains.find(d => d.names.includes(name));
-            if (!known) domains.push({ names: [name], types: [type] });
+            if (!known) domains.push({ names: [name], types: [type], alphabet: '' });
             else if (!known.types.includes(type)) known.types.push(type);
         };
         for (const r of settings.resolvers || []) {
@@ -1001,10 +1122,10 @@ class UdpMask extends CommonClass {
 
     static xdnsDomains(settings = {}) {
         return [].concat(settings.domain || [], settings.domains || []).map(d => {
-            if (typeof d === 'string') return { names: [d], types: [] };
+            if (typeof d === 'string') return { names: [d], types: [], alphabet: '' };
             if (!d || typeof d !== 'object') return null;
             const { name, ...rest } = d;
-            return { names: d.names || (name ? [name] : []), ...rest, types: d.types || [] };
+            return { names: d.names || (name ? [name] : []), ...rest, types: d.types || [], alphabet: d.alphabet || '' };
         }).filter(Boolean);
     }
 
@@ -1013,6 +1134,19 @@ class UdpMask extends CommonClass {
     static xdnsDomainsToJson(domains = []) {
         return domains.map(d => Object.fromEntries(Object.entries(d).filter(([, v]) =>
             !(v === '' || v == null || (Array.isArray(v) && v.length === 0)))));
+    }
+
+    static turnServerForForm(server) {
+        return { server: server?.server || '', username: server?.username || '', password: server?.password || '' };
+    }
+
+    // A TURN server left half filled is kept, so the core reports what is missing.
+    static turnToJson(settings = {}) {
+        const out = { servers: (settings.servers || []).filter(s => s.server || s.username || s.password) };
+        for (const key of ['timeout', 'lifetime', 'idle', 'noChannelBind']) {
+            if (settings[key]) out[key] = settings[key];
+        }
+        return out;
     }
 
     // Realm settings without the parts left at their defaults. The TLS config for
@@ -1036,9 +1170,14 @@ class UdpMask extends CommonClass {
     // fields the form edits are filled back in with the form's defaults. "kind"
     // only lives in the form: a fixed "packet" or "rand" random bytes.
     static customItemForForm(item = {}) {
+        const kind = item.kind ?? (item.reuse ? 'reuse' : item.transform ? 'transform' : Number(item.rand) > 0 ? 'rand' : 'packet');
         return {
             ...item,
-            kind: item.kind ?? (Number(item.rand) > 0 ? 'rand' : 'packet'),
+            kind,
+            capture: item.capture ?? '',
+            reuse: item.reuse ?? '',
+            // edited as JSON text: an operation and its arguments
+            transform: item.transform && typeof item.transform === 'object' ? JSON.stringify(item.transform, null, 2) : (item.transform ?? ''),
             delay: item.delay ?? 0,
             rand: item.rand ?? 0,
             randRange: item.randRange ?? '0-255',
@@ -1051,13 +1190,18 @@ class UdpMask extends CommonClass {
     // takes only one of them.
     static setCustomItemKind(item, kind) {
         item.kind = kind;
-        if (kind === 'rand') {
+        if (kind !== 'packet') {
             item.type = 'array';
             item.packet = [];
-        } else {
+        }
+        if (kind !== 'rand') {
             item.rand = 0;
             item.randRange = '0-255';
         }
+        if (kind !== 'reuse') item.reuse = '';
+        if (kind !== 'transform') item.transform = '';
+        // only a packet or random bytes can be captured for a later reuse
+        if (kind === 'reuse' || kind === 'transform') item.capture = '';
     }
 
     static noiseItemForForm(item = {}) {
@@ -1081,6 +1225,10 @@ class UdpMask extends CommonClass {
         const out = {};
         for (const key of ['capture', 'reuse', 'transform']) {
             if (item[key]) out[key] = item[key];
+        }
+        if (typeof out.transform === 'string') {
+            // a transform that does not parse is passed on, for the core to say why
+            try { out.transform = JSON.parse(out.transform); } catch (_) { }
         }
         const packet = item.packet ?? '';
         const hasPacket = Array.isArray(packet) ? packet.length > 0 : String(packet) !== '';
@@ -1142,15 +1290,18 @@ class UdpMask extends CommonClass {
         return out;
     }
 
-    // Masks that open their own sockets, so Xray-core only accepts them first.
+    // Masks that open their own sockets. Xray-core reverses the "udp" list,
+    // so its last entry wraps the socket, and only accepts these last.
     get dialsItself() {
-        return ['udphop', 'xicmp'].includes(this.type);
+        return ['udphop', 'xicmp', 'turn'].includes(this.type);
     }
 
-    // Save order: masks with their own sockets first, then Realm, which needs
-    // the raw socket for STUN and hole punching, then everything else.
+    // Save order, ascending: everything else first, then Realm, which needs
+    // the raw socket for STUN and hole punching, then xDNS, which drops the
+    // connection it is handed on the client, then the socket masks.
     get order() {
-        return this.dialsItself ? 2 : this.type === 'realm' ? 1 : 0;
+        if (this.dialsItself) return 3;
+        return { xdns: 2, realm: 1 }[this.type] ?? 0;
     }
 
     static fromJson(json = {}) {
@@ -1170,6 +1321,9 @@ class UdpMask extends CommonClass {
         }
         if (this.type === 'realm') {
             settings = UdpMask.realmToJson(settings);
+        }
+        if (this.type === 'turn') {
+            settings = UdpMask.turnToJson(settings);
         }
         if (this.type === 'header-custom') {
             settings = {
@@ -1197,6 +1351,15 @@ class UdpMask extends CommonClass {
             settings = Object.fromEntries(Object.entries(settings).filter(([, v]) =>
                 !(v === '' || v === 0 || v === false || (Array.isArray(v) && v.length === 0))));
         }
+        if (this.type === 'sudoku') {
+            // the form edits the tables as text; the core takes a list
+            settings = { ...settings, customTables: UdpMask.listToJson(settings.customTables) };
+        }
+        if (this.type === 'salamander' || this.type === 'header-custom') {
+            settings = { ...settings };
+            if (!settings.packetSize) delete settings.packetSize;
+            if (!settings.mode) delete settings.mode;
+        }
         return {
             type: this.type,
             settings: CommonClass.shrinkObject(settings)
@@ -1205,6 +1368,13 @@ class UdpMask extends CommonClass {
 }
 
 UdpMask.XdnsTypes = { A: 1, CNAME: 5, TXT: 16, AAAA: 28 };
+
+// A list kept as an array, or typed as comma separated text in a form.
+UdpMask.listToJson = (value) => {
+    const list = Array.isArray(value) ? value : String(value ?? '').split(',');
+    const items = list.map(v => String(v).trim()).filter(Boolean);
+    return items.length ? items : undefined;
+};
 
 class TcpMask extends CommonClass {
     constructor(type = 'header-custom', settings = {}) {
@@ -1222,19 +1392,24 @@ class TcpMask extends CommonClass {
                     servers: rounds(settings.servers),
                     errors: rounds(settings.errors),
                 };
+            case 'proxy-protocol':
+                return { version: settings.version || 2 };
             case 'xmc':
                 // Both ends need the same profiles; the client logs in with a
                 // random one of them. "hostname" is only what the client puts
                 // in its handshake.
                 return {
+                    ...settings, // what the form does not show, such as paddings
                     hostname: settings.hostname || '',
                     password: settings.password || RandomUtil.randomSeq(16),
                     profiles: settings.profiles || [],
                 };
             case 'fragment':
-                // "lengths" and "delays" have no field in the form, keep them as saved
+                // "lengths" and "delays" are edited as comma separated ranges
                 return {
                     ...settings,
+                    lengths: Array.isArray(settings.lengths) ? settings.lengths.join(', ') : (settings.lengths || ''),
+                    delays: Array.isArray(settings.delays) ? settings.delays.join(', ') : (settings.delays || ''),
                     packets: settings.packets || 'tlshello',
                     length: settings.length || '100-200',
                     delay: settings.delay || '10-20',
@@ -1280,11 +1455,19 @@ class TcpMask extends CommonClass {
             };
         }
         if (this.type === 'xmc') {
-            settings = {
-                hostname: settings.hostname || undefined,
-                password: settings.password,
-                profiles: settings.profiles,
+            settings = { ...settings, hostname: settings.hostname || undefined };
+        }
+        if (this.type === 'sudoku') {
+            // the form edits the tables as text; the core takes a list
+            settings = { ...settings, customTables: UdpMask.listToJson(settings.customTables) };
+        }
+        if (this.type === 'fragment') {
+            const ranges = value => {
+                const list = UdpMask.listToJson(value);
+                return list ? list.map(r => /^\d+$/.test(r) ? Number(r) : r) : undefined;
             };
+            settings = { ...settings, lengths: ranges(settings.lengths), delays: ranges(settings.delays) };
+            if (!settings.maxSplit) delete settings.maxSplit;
         }
         return {
             type: this.type,
@@ -1345,14 +1528,22 @@ class QuicParams extends CommonClass {
 
     static getMbpsStr(v) {
         if (typeof v === 'string') return v;
-        if (typeof v === 'number' && v >= 0) return v.toFixed(0) + ' mbps';
+        if (typeof v === 'number' && v >= 0) return v + ' mbps';
         return '';
     }
 
-    static getMbpsInt(v) {
-        if (typeof v === 'string') return parseInt(v.replace(' mbps', ''), 10);
+    // A bandwidth in Mbps from the core's form, such as "1 gbps": its units
+    // count 1000 to the next, and a bare number is in bits, or in Mbps where
+    // a share link gives it.
+    static getMbpsInt(v, bareUnit = 'bps') {
         if (typeof v === 'number') return v;
-        return 0;
+        if (typeof v !== 'string' || v.trim() === '') return 0;
+        const match = v.trim().toLowerCase().match(/^([\d.]+)\s*([a-z]*)$/);
+        if (!match) return 0;
+        const powers = { b: -2, bps: -2, k: -1, kb: -1, kbps: -1, m: 0, mb: 0, mbps: 0, g: 1, gb: 1, gbps: 1, t: 2, tb: 2, tbps: 2 };
+        const power = powers[match[2] || bareUnit];
+        if (power === undefined) return 0;
+        return Number((parseFloat(match[1]) * Math.pow(1000, power)).toPrecision(6));
     }
 
     static fromJson(json = {}) {
@@ -1380,8 +1571,8 @@ class QuicParams extends CommonClass {
     static fromLinkParams(params) {
         return new QuicParams({
             congestion: params.get('congestion') ?? '',
-            brutalUp: QuicParams.getMbpsInt(params.get('upmbps') ?? params.get('up')),
-            brutalDown: QuicParams.getMbpsInt(params.get('downmbps') ?? params.get('down')),
+            brutalUp: QuicParams.getMbpsInt(params.get('upmbps') ?? params.get('up'), 'mbps'),
+            brutalDown: QuicParams.getMbpsInt(params.get('downmbps') ?? params.get('down'), 'mbps'),
             initStreamReceiveWindow: parseInt(params.get('initStreamReceiveWindow')) || 0,
             maxStreamReceiveWindow: parseInt(params.get('maxStreamReceiveWindow')) || 0,
             initConnectionReceiveWindow: parseInt(params.get('initConnectionReceiveWindow')) || 0,
@@ -1429,8 +1620,8 @@ class FinalMaskStreamSettings extends CommonClass {
         const udp = [...(json.udp || [])];
         // Xray-core v26.9.30 moved port hopping from quicParams.udpHop to a mask.
         const udpHop = json.quicParams?.udpHop;
-        if (udpHop?.ports && !udp.some(m => m.type === 'udphop')) {
-            udp.unshift(FinalMaskStreamSettings.udpHopMask(udpHop.ports, udpHop.interval));
+        if (udpHop?.ports && !udp.some(m => new UdpMask(m.type).dialsItself)) {
+            udp.push(FinalMaskStreamSettings.udpHopMask(udpHop.ports, udpHop.interval));
         }
         return new FinalMaskStreamSettings(
             udp,
@@ -1442,17 +1633,22 @@ class FinalMaskStreamSettings extends CommonClass {
     static fromLinkParams(params) {
         const qp = QuicParams.fromLinkParams(params);
         const udpMasks = [];
-        const mport = params.get('mport') ?? params.get('udphopPort');
-        if (mport) {
-            udpMasks.push(FinalMaskStreamSettings.udpHopMask(mport, params.get('udphopInterval')));
-        }
         if (params.has('obfs')) {
             udpMasks.push({
                 type: params.get('obfs'),
                 settings: { password: params.get('obfs-password') ?? '' },
             });
         }
+        const mport = params.get('mport') ?? params.get('udphopPort');
+        if (mport) {
+            udpMasks.push(FinalMaskStreamSettings.udpHopMask(mport, params.get('udphopInterval')));
+        }
         return new FinalMaskStreamSettings(udpMasks, [], qp.toJson() ? qp : undefined);
+    }
+
+    // Only one mask can open the sockets: the core refuses every dial with two.
+    hasOtherDialer(mask) {
+        return this.udp.some(m => m !== mask && m.dialsItself);
     }
 
     // The "fm" parameter of Xray's share link standard holds the whole finalmask
@@ -1484,7 +1680,7 @@ class FinalMaskStreamSettings extends CommonClass {
         const result = {};
         if (this.udp && this.udp.length > 0) {
             result.udp = [...this.udp]
-                .sort((a, b) => b.order - a.order)
+                .sort((a, b) => a.order - b.order)
                 .map(udp => udp.toJson());
         }
         if (this.tcp && this.tcp.length > 0) result.tcp = this.tcp.map(tcp => tcp.toJson());
@@ -1520,9 +1716,21 @@ class XDriveStreamSettings extends CommonClass {
         eagerWindowMs = 0,
         holeTimeoutMs = 0,
         template = '',
+        s3 = undefined,
         xmux = undefined,
+        // an address and port to dial the storage service at instead
+        frontAddress = '',
+        frontPort = 0,
     } = {}) {
         super();
+        // an S3 bucket: endpoint, signing region, bucket and path-style
+        // addressing, which the core takes unless told otherwise
+        this.s3Endpoint = s3?.endpoint ?? '';
+        this.s3Region = s3?.region ?? '';
+        this.s3Bucket = s3?.bucket ?? '';
+        this.s3PathStyle = s3?.pathStyle ?? true;
+        this.frontAddress = frontAddress;
+        this.frontPort = frontPort;
         this.service = service;
         this.remoteFolder = remoteFolder;
         this.secrets = secrets;
@@ -1576,6 +1784,12 @@ class XDriveStreamSettings extends CommonClass {
             remoteFolder: this.remoteFolder,
             secrets: secrets.length > 0 ? secrets : undefined,
             template,
+            s3: this.service === 's3' ? {
+                endpoint: this.s3Endpoint,
+                region: this.s3Region || undefined,
+                bucket: this.s3Bucket,
+                pathStyle: this.s3PathStyle ? undefined : false,
+            } : undefined,
         };
         for (const key of ['segmentBytes', 'flushIntervalMs', 'pollIntervalMs', 'maxPollIntervalMs',
             'sessionTtlSeconds', 'concurrency', 'eagerWindowMs', 'holeTimeoutMs']) {
@@ -1711,8 +1925,12 @@ class StreamSettings extends CommonClass {
         }
     }
 
+    // The core writes the PROXY header through the masks behind it in the list,
+    // so a new mask goes in front of a header that is last, first on the wire.
     addTcpMask(type = 'header-custom') {
-        this.finalmask.tcp.push(new TcpMask(type));
+        const tcp = this.finalmask.tcp;
+        const at = tcp[tcp.length - 1]?.type === 'proxy-protocol' ? tcp.length - 1 : tcp.length;
+        tcp.splice(at, 0, new TcpMask(type));
     }
 
     delTcpMask(index) {
@@ -1759,7 +1977,8 @@ class StreamSettings extends CommonClass {
             FinalMaskStreamSettings.fromJson(json.finalmask),
             SockoptStreamSettings.fromJson(json.sockopt),
             MasqueStreamSettings.fromJson(json.masqueSettings),
-            XDriveStreamSettings.fromJson(json.xdriveSettings),
+            XDriveStreamSettings.fromJson({ ...(json.xdriveSettings || {}),
+                frontAddress: json.network === 'xdrive' ? json.address : '', frontPort: json.network === 'xdrive' ? json.port : 0 }),
         );
     }
 
@@ -1779,37 +1998,65 @@ class StreamSettings extends CommonClass {
             hysteriaSettings: network === 'hysteria' ? this.hysteria.toJson() : undefined,
             masqueSettings: network === 'masque' ? this.masque.toJson() : undefined,
             xdriveSettings: network === 'xdrive' ? this.xdrive.toJson() : undefined,
+            address: network === 'xdrive' && this.xdrive.frontAddress ? this.xdrive.frontAddress : undefined,
+            port: network === 'xdrive' && this.xdrive.frontAddress && this.xdrive.frontPort ? this.xdrive.frontPort : undefined,
             finalmask: this.hasFinalMask ? this.finalmask.toJson() : undefined,
             sockopt: this.sockopt != undefined ? this.sockopt.toJson() : undefined,
         };
     }
 }
 
+// VLESS and VMess outbounds carry many connections in one by "multiplex" in
+// their settings. The outbound's own "mux" of Xray-core before v26.12.22, which
+// newer ones ignore, still loads.
 class Mux extends CommonClass {
-    constructor(enabled = false, concurrency = 8, xudpConcurrency = 16, xudpProxyUDP443 = "reject") {
+    constructor({
+        enabled = false,
+        maxInnerConns = 8,
+        xudpMaxInnerConns = 16,
+        xudpProxyUDP443 = 'reject',
+        maxReuseTimes = 0,
+        xudpMaxReuseTimes = 0,
+    } = {}) {
         super();
         this.enabled = enabled;
-        this.concurrency = concurrency;
-        this.xudpConcurrency = xudpConcurrency;
+        this.maxInnerConns = maxInnerConns;
+        this.xudpMaxInnerConns = xudpMaxInnerConns;
         this.xudpProxyUDP443 = xudpProxyUDP443;
+        this.maxReuseTimes = maxReuseTimes;
+        this.xudpMaxReuseTimes = xudpMaxReuseTimes;
     }
 
-    static fromJson(json = {}) {
-        if (Object.keys(json).length === 0) return undefined;
-        return new Mux(
-            json.enabled,
-            json.concurrency,
-            json.xudpConcurrency,
-            json.xudpProxyUDP443,
-        );
+    static fromJson(multiplex, mux) {
+        if (multiplex && typeof multiplex === 'object') {
+            const json = {
+                maxInnerConns: multiplex.maxInnerConns || 0,
+                xudpMaxInnerConns: multiplex.xudpMaxInnerConns || 0,
+                xudpProxyUDP443: multiplex.xudpProxyUDP443 || 'reject',
+                maxReuseTimes: multiplex.maxReuseTimes || 0,
+                xudpMaxReuseTimes: multiplex.xudpMaxReuseTimes || 0,
+            };
+            return new Mux({ ...json, enabled: json.maxInnerConns > 0 || json.xudpMaxInnerConns > 0 });
+        }
+        if (!mux?.enabled) return new Mux();
+        // a negative count was "off", and 0 the default for TCP, 128 in v26.11.9
+        const json = {
+            maxInnerConns: Math.max(mux.concurrency || 128, 0),
+            xudpMaxInnerConns: Math.max(mux.xudpConcurrency || 0, 0),
+            xudpProxyUDP443: mux.xudpProxyUDP443 || 'reject',
+        };
+        return new Mux({ ...json, enabled: json.maxInnerConns > 0 || json.xudpMaxInnerConns > 0 });
     }
 
     toJson() {
+        // the core reads a missing count as "off"
+        if (!this.enabled || !(this.maxInnerConns > 0 || this.xudpMaxInnerConns > 0)) return undefined;
         return {
-            enabled: this.enabled,
-            concurrency: this.concurrency,
-            xudpConcurrency: this.xudpConcurrency,
+            maxInnerConns: this.maxInnerConns || undefined,
+            xudpMaxInnerConns: this.xudpMaxInnerConns || undefined,
             xudpProxyUDP443: this.xudpProxyUDP443,
+            maxReuseTimes: this.maxReuseTimes || undefined,
+            xudpMaxReuseTimes: this.xudpMaxReuseTimes || undefined,
         };
     }
 }
@@ -1881,6 +2128,23 @@ class Outbound extends CommonClass {
         return [Protocols.VMess, Protocols.VLESS, Protocols.Trojan, Protocols.Shadowsocks, Protocols.Hysteria, Protocols.Masque].includes(this.protocol);
     }
 
+    // WireGuard and freedom pick no transport, but their packets take
+    // finalmask's UDP masks, and freedom's connections its TCP masks.
+    canEnableUdpMask() {
+        return [Protocols.Wireguard, Protocols.Freedom].includes(this.protocol);
+    }
+
+    canEnableTcpMask() {
+        return this.protocol === Protocols.Freedom;
+    }
+
+    // Every outbound that dials takes socket options, dialerProxy among them,
+    // whether or not it has a transport of its own.
+    canEnableSockopt() {
+        return this.canEnableStream() || this.canEnableUdpMask() ||
+            [Protocols.Freedom, Protocols.DNS, Protocols.Socks, Protocols.HTTP].includes(this.protocol);
+    }
+
     canEnableMux() {
         // Disable Mux if flow is set
         if (this.settings?.flow && this.settings.flow !== '') {
@@ -1894,15 +2158,8 @@ class Outbound extends CommonClass {
             return false;
         }
 
-        // Allow Mux only for these protocols
-        return [
-            Protocols.VMess,
-            Protocols.VLESS,
-            Protocols.Trojan,
-            Protocols.Shadowsocks,
-            Protocols.HTTP,
-            Protocols.Socks
-        ].includes(this.protocol);
+        // only these have it in the core
+        return [Protocols.VMess, Protocols.VLESS].includes(this.protocol);
     }
 
     hasServers() {
@@ -1934,13 +2191,38 @@ class Outbound extends CommonClass {
         if (json.protocol === Protocols.Wireguard && !targetStrategy) {
             targetStrategy = json.settings?.domainStrategy || '';
         }
+        const stream = StreamSettings.fromJson(json.streamSettings);
+        if (json.protocol === Protocols.Freedom) {
+            // The core moves a freedom outbound's targetStrategy, or else its
+            // own domainStrategy, to the socket options, where it is kept.
+            const strategy = [targetStrategy, json.settings?.domainStrategy].find(s => s && s !== 'AsIs');
+            targetStrategy = '';
+            if (strategy && !stream.sockopt?.domainStrategy) {
+                if (!stream.sockopt) stream.sockopt = new SockoptStreamSettings();
+                stream.sockopt.domainStrategy = strategy;
+            }
+            const masks = Outbound.FreedomSettings.legacyMasks(json.settings);
+            if (masks.tcp.length > 0 || masks.udp.length > 0) {
+                const finalmask = stream.finalmask.toJson() || {};
+                const tcp = finalmask.tcp || [];
+                // like the core, no second PROXY header next to one already there
+                const header = tcp.some(m => m.type === 'proxy-protocol');
+                // and the others in front of one that is last, as in addTcpMask
+                const at = tcp[tcp.length - 1]?.type === 'proxy-protocol' ? tcp.length - 1 : tcp.length;
+                stream.finalmask = FinalMaskStreamSettings.fromJson({
+                    ...finalmask,
+                    tcp: [...tcp.slice(0, at), ...masks.tcp.filter(m => !(header && m.type === 'proxy-protocol')), ...tcp.slice(at)],
+                    udp: [...(finalmask.udp || []), ...masks.udp],
+                });
+            }
+        }
         return new Outbound(
             json.tag,
             json.protocol,
             Outbound.Settings.fromJson(json.protocol, json.settings),
-            StreamSettings.fromJson(json.streamSettings),
+            stream,
             json.sendThrough,
-            Mux.fromJson(json.mux),
+            Mux.fromJson(json.settings?.multiplex, json.mux),
             targetStrategy,
         )
     }
@@ -1950,10 +2232,21 @@ class Outbound extends CommonClass {
         if (this.canEnableStream()) {
             stream = this.stream.toJson();
         } else {
-            if (this.stream?.sockopt)
-                stream = { sockopt: this.stream.sockopt.toJson() };
+            // without a transport only the socket options and the UDP masks apply
+            const sockopt = this.stream?.sockopt?.toJson();
+            const finalmask = (this.canEnableUdpMask() || this.canEnableTcpMask()) && this.stream?.hasFinalMask ? this.stream.finalmask.toJson() : undefined;
+            if (sockopt || finalmask) stream = { finalmask, sockopt };
         }
         let settingsOut = this.settings instanceof CommonClass ? this.settings.toJson() : this.settings;
+        // Vision needs TLS or REALITY over raw TCP; a flow left from before the
+        // security or the transport changed is not kept
+        if (this.protocol === Protocols.VLESS && !this.canEnableTlsFlow() && settingsOut) {
+            delete settingsOut.flow;
+        }
+        // nor a mux left on from another protocol or transport
+        if (settingsOut && this.mux?.enabled && this.canEnableMux()) {
+            settingsOut.multiplex = this.mux.toJson();
+        }
         if (settingsOut && typeof settingsOut === 'object') {
             Object.keys(settingsOut).forEach(k => {
                 if (settingsOut[k] === undefined || settingsOut[k] === null) delete settingsOut[k];
@@ -1965,7 +2258,6 @@ class Outbound extends CommonClass {
             ...(this.tag ? { tag: this.tag } : {}),
             ...(stream ? { streamSettings: stream } : {}),
             ...(this.sendThrough ? { sendThrough: this.sendThrough } : {}),
-            ...(this.mux?.enabled ? { mux: this.mux } : {}),
             ...(this.targetStrategy && this.targetStrategy !== 'AsIs' ? { targetStrategy: this.targetStrategy } : {}),
         };
     }
@@ -1979,12 +2271,66 @@ class Outbound extends CommonClass {
             case Protocols.VLESS:
             case Protocols.Trojan:
             case 'ss':
-                return this.fromParamLink(link);
+                return this.fromParamLink(Outbound.ssSIP002(link));
             case 'hysteria2':
-            case Protocols.Hysteria:
+            case 'hy2':
                 return this.fromHysteriaLink(link);
+            // a hysteria:// link is Hysteria 1, which Xray-core does not speak
+            case Protocols.Hysteria:
+                return null;
             default:
                 return null;
+        }
+    }
+
+    // A link from before finalmask gives mKCP's header type and seed, which
+    // the core takes as mkcp-legacy masks: the seed encrypts, the header goes
+    // outside it.
+    static kcpLegacyMasks(headerType, seed) {
+        const masks = [];
+        if (seed) masks.push({ type: 'mkcp-legacy', settings: { value: seed } });
+        // the old "wechat-video" header is the mask's "wechat"
+        const header = headerType === 'wechat-video' ? 'wechat' : headerType;
+        if (header && header !== 'none') masks.push({ type: 'mkcp-legacy', settings: { header } });
+        return masks;
+    }
+
+    static decodeLinkPart(text) {
+        try {
+            return decodeURIComponent(text);
+        } catch (_) {
+            return text;
+        }
+    }
+
+    // The userinfo of a SIP002 link: "method:password" in base64url, or as
+    // percent-encoded text for the 2022 ciphers.
+    static ssUserInfo(userData) {
+        const text = Outbound.decodeLinkPart(userData);
+        if (text.includes(':')) return text.split(':');
+        try {
+            const base64 = text.replace(/-/g, '+').replace(/_/g, '/');
+            const decoded = atob(base64 + '='.repeat((4 - base64.length % 4) % 4));
+            return decoded.includes(':') ? decoded.split(':') : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    // A link in the form before SIP002, "ss://" and base64 of the whole
+    // "method:password@host:port", rewritten as SIP002.
+    static ssSIP002(link) {
+        const [main, hash = ''] = link.split('#');
+        const body = main.substring('ss://'.length);
+        if (body.includes('@')) return link;
+        try {
+            const decoded = atob(body.replace(/-/g, '+').replace(/_/g, '/'));
+            const at = decoded.lastIndexOf('@');
+            if (at < 0) return link;
+            const userInfo = btoa(decoded.substring(0, at)).replace(/=+$/, '');
+            return 'ss://' + userInfo + '@' + decoded.substring(at + 1) + (hash ? '#' + hash : '');
+        } catch (_) {
+            return link;
         }
     }
 
@@ -1993,14 +2339,15 @@ class Outbound extends CommonClass {
 
         let network = json.net;
         if (network === 'tcp') {
+            // older links carry an empty "type" for no header, which the core refuses
             stream.tcp = new TcpStreamSettings(
-                json.type,
+                json.type || 'none',
                 json.host ?? '',
                 json.path ?? '');
         } else if (network === 'kcp') {
             stream.kcp = new KcpStreamSettings();
-            stream.type = json.type;
-            stream.seed = json.path;
+            const masks = Outbound.kcpLegacyMasks(json.type, json.path);
+            if (masks.length > 0) stream.finalmask = new FinalMaskStreamSettings(masks);
         } else if (network === 'ws') {
             stream.ws = new WsStreamSettings(json.path, json.host);
         } else if (network === 'grpc') {
@@ -2021,7 +2368,6 @@ class Outbound extends CommonClass {
                 json.sni,
                 json.alpn ? json.alpn.split(',') : [],
                 json.fp,
-                json.allowInsecure,
                 json.ech ?? '',
                 json.vcn ?? '',
                 json.pcs ?? '');
@@ -2047,8 +2393,8 @@ class Outbound extends CommonClass {
             stream.tcp = new TcpStreamSettings(headerType ?? 'none', host, path);
         } else if (type === 'kcp') {
             stream.kcp = new KcpStreamSettings();
-            stream.kcp.type = headerType ?? 'none';
-            stream.kcp.seed = path;
+            const masks = Outbound.kcpLegacyMasks(headerType, url.searchParams.get('seed') ?? path);
+            if (masks.length > 0) stream.finalmask = new FinalMaskStreamSettings(masks);
         } else if (type === 'ws') {
             stream.ws = new WsStreamSettings(path, host);
         } else if (type === 'grpc') {
@@ -2091,7 +2437,8 @@ class Outbound extends CommonClass {
         port *= 1;
         if (protocol == 'ss') {
             protocol = 'shadowsocks';
-            userData = atob(userData).split(':');
+            userData = Outbound.ssUserInfo(userData);
+            if (!userData) return null;
         }
         var settings;
         switch (protocol) {
@@ -2099,11 +2446,11 @@ class Outbound extends CommonClass {
                 settings = new Outbound.VLESSSettings(address, port, userData, url.searchParams.get('flow') ?? '', url.searchParams.get('encryption') ?? 'none');
                 break;
             case Protocols.Trojan:
-                settings = new Outbound.TrojanSettings(address, port, userData);
+                settings = new Outbound.TrojanSettings(address, port, Outbound.decodeLinkPart(userData));
                 break;
             case Protocols.Shadowsocks:
                 let method = userData.splice(0, 1)[0];
-                settings = new Outbound.ShadowsocksSettings(address, port, userData.join(":"), method, true);
+                settings = new Outbound.ShadowsocksSettings(address, port, userData.join(":"), method);
                 break;
             default:
                 return null;
@@ -2115,7 +2462,7 @@ class Outbound extends CommonClass {
     }
 
     static fromHysteriaLink(link) {
-        const regex = /^hysteria2?:\/\/([^@]+)@([^:?#]+):(\d+)([^#]*)(#.*)?$/;
+        const regex = /^(?:hysteria2|hy2):\/\/([^@]+)@([^:?#]+):(\d+)([^#]*)(#.*)?$/;
         const match = link.match(regex);
         
         if (!match) return null;
@@ -2130,7 +2477,7 @@ class Outbound extends CommonClass {
         stream.finalmask = FinalMaskStreamSettings.fromShareParam(urlParams.get('fm'))
             ?? FinalMaskStreamSettings.fromLinkParams(urlParams);
 
-        stream.tls = TlsStreamSettings.fromLinkParams(urlParams, ['h3']);
+        stream.tls = TlsStreamSettings.fromLinkParams(urlParams, ['h3'], 'pinSHA256');
         
         let settings = new Outbound.HysteriaSettings(address, port, 2);
         
@@ -2188,210 +2535,258 @@ Outbound.Settings = class extends CommonClass {
         return {};
     }
 };
+// Xray-core reads freedom's own "domainStrategy", "fragment", "noises" and
+// "proxyProtocol" as deprecated stand-ins for the socket options and finalmask,
+// and "finalRules" as one for "firewall", and warns about them on every start;
+// an outbound saved with them loads into those, see Outbound.fromJson.
 Outbound.FreedomSettings = class extends CommonClass {
     constructor(
-        domainStrategy = '',
         redirect = '',
-        fragment = {},
-        noises = [],
-        finalRules = []
+        firewall = []
     ) {
         super();
-        this.domainStrategy = domainStrategy;
         this.redirect = redirect;
-        this.fragment = fragment;
-        this.noises = noises;
-        this.finalRules = finalRules;
+        this.firewall = firewall;
     }
 
-    addNoise() {
-        this.noises.push(new Outbound.FreedomSettings.Noise());
+    addFirewallRule() {
+        this.firewall.push(new Outbound.FreedomSettings.FirewallRule());
     }
 
-    delNoise(index) {
-        this.noises.splice(index, 1);
-    }
-
-    addFinalRule() {
-        this.finalRules.push(new Outbound.FreedomSettings.FinalRule());
-    }
-
-    delFinalRule(index) {
-        this.finalRules.splice(index, 1);
+    delFirewallRule(index) {
+        this.firewall.splice(index, 1);
     }
 
     static fromJson(json = {}) {
+        const rules = json.firewall ?? json.finalRules;
         return new Outbound.FreedomSettings(
-            json.domainStrategy,
             json.redirect,
-            json.fragment ? Outbound.FreedomSettings.Fragment.fromJson(json.fragment) : undefined,
-            json.noises ? json.noises.map(noise => Outbound.FreedomSettings.Noise.fromJson(noise)) : undefined,
-            json.finalRules ? json.finalRules.map(rule => Outbound.FreedomSettings.FinalRule.fromJson(rule)) : undefined,
+            rules ? rules.map(rule => Outbound.FreedomSettings.FirewallRule.fromJson(rule)) : undefined,
         );
     }
 
     toJson() {
         return {
-            domainStrategy: CommonClass.shrinkObject(this.domainStrategy),
             redirect: CommonClass.shrinkObject(this.redirect),
-            fragment: CommonClass.shrinkObject(this.fragment),
-            noises: this.noises.length === 0 ? undefined : Outbound.FreedomSettings.Noise.toJsonArray(this.noises),
-            finalRules: this.finalRules.length === 0 ? undefined : Outbound.FreedomSettings.FinalRule.toJsonArray(this.finalRules),
+            firewall: this.firewall.length === 0 ? undefined : Outbound.FreedomSettings.FirewallRule.toJsonArray(this.firewall),
         };
     }
+
+    // The finalmask masks the core makes of freedom's old "fragment", "noises"
+    // and "proxyProtocol": the fragment's interval is the mask's delay, a
+    // noise's "rand" packet is the length of random bytes, and the PROXY
+    // protocol header goes behind the other masks.
+    static legacyMasks(json = {}) {
+        const tcp = [], udp = [];
+        const fragment = json.fragment;
+        if (fragment && typeof fragment === 'object' && Object.keys(fragment).length > 0) {
+            const settings = { packets: fragment.packets || 'tlshello', length: fragment.length, delay: fragment.interval };
+            if (fragment.maxSplit) settings.maxSplit = fragment.maxSplit;
+            tcp.push({ type: 'fragment', settings });
+        }
+        const noises = (Array.isArray(json.noises) ? json.noises : []).map(n => {
+            const item = { delay: n.delay };
+            if (n.type === 'rand') item.rand = n.packet;
+            else { item.type = n.type; item.packet = n.packet; }
+            return item;
+        });
+        if (noises.length > 0) udp.push({ type: 'noise', settings: { noise: noises } });
+        if ([1, 2].includes(json.proxyProtocol)) tcp.push({ type: 'proxy-protocol', settings: { version: json.proxyProtocol } });
+        return { tcp, udp };
+    }
 };
 
-Outbound.FreedomSettings.Fragment = class extends CommonClass {
-    constructor(
-        packets = '1-3',
-        length = '',
-        interval = ''
-    ) {
-        super();
-        this.packets = packets;
-        this.length = length;
-        this.interval = interval;
-    }
-
-    static fromJson(json = {}) {
-        return new Outbound.FreedomSettings.Fragment(
-            json.packets,
-            json.length,
-            json.interval,
-        );
-    }
-};
-
-Outbound.FreedomSettings.Noise = class extends CommonClass {
-    constructor(
-        type = 'rand',
-        packet = '10-20',
-        delay = '10-16'
-    ) {
+// What a blocked connection is answered with before it is closed: a freedom
+// firewall rule's "reply" and blackhole's "response" are the same object.
+Outbound.BlockReply = class extends CommonClass {
+    constructor(type = '', customResponseData = '') {
         super();
         this.type = type;
-        this.packet = packet;
-        this.delay = delay;
+        this.customResponseData = customResponseData;
     }
 
-    static fromJson(json = {}) {
-        return new Outbound.FreedomSettings.Noise(
-            json.type,
-            json.packet,
-            json.delay,
-        );
+    static fromJson(json) {
+        return new Outbound.BlockReply((json?.type || '').toLowerCase(), json?.customResponseData || '');
     }
 
     toJson() {
-        return {
-            type: this.type,
-            packet: this.packet,
-            delay: this.delay,
-        };
+        if (!this.type) return undefined;
+        const reply = { type: this.type };
+        if (this.type === 'custom') reply.customResponseData = this.customResponseData.replace(/\s+/g, '');
+        return reply;
     }
 };
 
-Outbound.FreedomSettings.FinalRule = class extends CommonClass {
+Outbound.FreedomSettings.FirewallRule = class extends CommonClass {
     constructor(
         action = 'block',
         network = '',
         port = '',
         ip = '',
-        blockDelay = ''
+        delay = '',
+        logLevel = '',
+        reply = new Outbound.BlockReply(),
     ) {
         super();
         this.action = action;
         this.network = network;
         this.port = port;
         this.ip = ip;
-        this.blockDelay = blockDelay;
+        this.delay = delay;
+        this.logLevel = logLevel;
+        this.reply = reply;
     }
 
     static fromJson(json = {}) {
-        return new Outbound.FreedomSettings.FinalRule(
+        return new Outbound.FreedomSettings.FirewallRule(
             json.action,
             json.network,
             json.port,
             Array.isArray(json.ip) ? json.ip.join(',') : (json.ip ?? ''),
-            json.blockDelay,
+            // "blockDelay" is what Xray-core v26.11.9 renamed to "delay"
+            json.delay ?? json.blockDelay,
+            json.logLevel,
+            Outbound.BlockReply.fromJson(json.reply),
         );
     }
 
     toJson() {
+        // the core takes a delay, a log level and a reply on block rules only
+        const block = this.action === 'block';
         return {
             action: this.action,
             network: CommonClass.shrinkObject(this.network),
             port: CommonClass.shrinkObject(this.port),
             ip: ObjectUtil.isEmpty(this.ip) ? undefined : this.ip.split(',').map(s => s.trim()).filter(s => s.length > 0),
-            blockDelay: CommonClass.shrinkObject(this.blockDelay),
+            delay: block ? CommonClass.shrinkObject(this.delay) : undefined,
+            logLevel: block ? CommonClass.shrinkObject(this.logLevel) : undefined,
+            reply: block ? this.reply.toJson() : undefined,
         };
     }
 };
 
 Outbound.BlackholeSettings = class extends CommonClass {
-    constructor(type, customResponseData = '') {
+    constructor(response = new Outbound.BlockReply()) {
         super();
-        this.type = type;
-        this.customResponseData = customResponseData;
+        this.response = response;
     }
 
     static fromJson(json = {}) {
-        return new Outbound.BlackholeSettings(
-            json.response ? json.response.type : undefined,
-            json.response?.customResponseData ?? '',
-        );
+        return new Outbound.BlackholeSettings(Outbound.BlockReply.fromJson(json.response));
     }
 
     toJson() {
-        if (ObjectUtil.isEmpty(this.type)) return { response: undefined };
-        const response = { type: this.type };
-        if (this.type === 'custom') response.customResponseData = this.customResponseData.replace(/\s+/g, '');
-        return { response };
+        return { response: this.response.toJson() };
     }
 };
+// The traffic a loopback sends back in can be sniffed as it enters, the way
+// an inbound sniffs.
 Outbound.LoopbackSettings = class extends CommonClass {
-    constructor(inboundTag = '') {
+    constructor(inboundTag = '', sniffing = new ReverseSniffing()) {
         super();
         this.inboundTag = inboundTag;
+        this.sniffing = sniffing;
     }
 
     static fromJson(json = {}) {
         return new Outbound.LoopbackSettings(
             json.inboundTag,
+            ReverseSniffing.fromJson(json.sniffing),
         );
     }
 
     toJson() {
         return {
             inboundTag: this.inboundTag,
+            sniffing: this.sniffing.enabled ? this.sniffing.toJson() : undefined,
         };
     }
 };
+// Xray-core answers queries by "rules", each with an action for the query
+// types and domains it matches; its older "nonIPQuery" and "blockTypes" are
+// deprecated and refused next to rules, so they are read as the rules the
+// core makes of them.
 Outbound.DNSSettings = class extends CommonClass {
     constructor(
         network = 'udp',
         address = '',
         port = 53,
-        nonIPQuery = 'drop',
-        blockTypes = []
+        rules = Outbound.DNSSettings.legacyRules('drop', []),
     ) {
         super();
         this.network = network;
         this.address = address;
         this.port = port;
-        this.nonIPQuery = nonIPQuery;
-        this.blockTypes = blockTypes;
+        this.rules = rules;
+    }
+
+    addRule() {
+        this.rules.push(Outbound.DNSSettings.rule());
+    }
+
+    delRule(index) {
+        this.rules.splice(index, 1);
+    }
+
+    static rule(json = {}) {
+        return {
+            action: json.action || 'direct',
+            // edited as "1,28" or "1-10"
+            qType: Array.isArray(json.qType) ? json.qType.join(',') : String(json.qType ?? ''),
+            domain: Array.isArray(json.domain) ? json.domain : (json.domain ? [json.domain] : []),
+            rCode: json.rCode || 0,
+        };
+    }
+
+    // what the core builds out of the deprecated keys
+    static legacyRules(nonIPQuery, blockTypes) {
+        const mode = nonIPQuery || 'reject';
+        const rules = [];
+        if (blockTypes.length > 0) {
+            rules.push(mode === 'reject' ? { action: 'return', qType: blockTypes, rCode: 5 } : { action: 'drop', qType: blockTypes });
+        }
+        rules.push({ action: 'hijack', qType: [1, 28] });
+        rules.push(mode === 'reject' ? { action: 'return', rCode: 5 } : mode === 'drop' ? { action: 'drop' } : { action: 'direct' });
+        return rules.map(rule => Outbound.DNSSettings.rule(rule));
     }
 
     static fromJson(json = {}) {
-        return new Outbound.DNSSettings(
-            json.network,
-            json.address,
-            json.port,
-            json.nonIPQuery,
-            json.blockTypes,
-        );
+        let rules;
+        if (Array.isArray(json.rules)) {
+            rules = json.rules.map(rule => Outbound.DNSSettings.rule(rule));
+        } else {
+            const blockTypes = Array.isArray(json.blockTypes) ? json.blockTypes : [];
+            rules = Outbound.DNSSettings.legacyRules(json.nonIPQuery, blockTypes);
+        }
+        return new Outbound.DNSSettings(json.network, json.address, json.port, rules);
     }
+
+    toJson() {
+        return {
+            network: this.network,
+            address: this.address || undefined,
+            port: this.port,
+            rules: this.rules.map(rule => {
+                const out = { action: rule.action };
+                const qType = String(rule.qType ?? '').split(',').map(t => t.trim()).filter(Boolean)
+                    .map(t => /^\d+$/.test(t) ? Number(t) : t);
+                if (qType.length > 0) out.qType = qType.length === 1 ? qType[0] : qType.join(',');
+                if (rule.domain?.length > 0) out.domain = rule.domain;
+                if (rule.action === 'return' && rule.rCode) out.rCode = rule.rCode;
+                return out;
+            }),
+        };
+    }
+};
+// The core reads an outbound's server flat in its settings only; settings
+// saved in the old "vnext" or "servers" form, the first server with its first
+// user, still load. A flat address goes first, as it did in the core.
+Outbound.flatServer = function (json = {}) {
+    const servers = json.vnext ?? json.servers;
+    if (!ObjectUtil.isEmpty(json.address) || !Array.isArray(servers) || servers.length === 0) return json;
+    const server = servers[0] || {};
+    const user = Array.isArray(server.users) && server.users.length > 0 ? server.users[0] : {};
+    return { ...json, ...user, ...server };
 };
 Outbound.VmessSettings = class extends CommonClass {
     constructor(address, port, id, security) {
@@ -2403,6 +2798,7 @@ Outbound.VmessSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        json = Outbound.flatServer(json);
         if (ObjectUtil.isEmpty(json.address) || ObjectUtil.isEmpty(json.port)) return new Outbound.VmessSettings();
         return new Outbound.VmessSettings(
             json.address,
@@ -2422,7 +2818,7 @@ Outbound.VmessSettings = class extends CommonClass {
     }
 };
 Outbound.VLESSSettings = class extends CommonClass {
-    constructor(address, port, id, flow, encryption, reverseTag = '', reverseSniffing = new ReverseSniffing(), testpre = 0, testseed = [900, 500, 900, 256]) {
+    constructor(address, port, id, flow, encryption = 'none', reverseTag = '', reverseSniffing = new ReverseSniffing(), testpre = 0, testseed = [900, 500, 900, 256]) {
         super();
         this.address = address;
         this.port = port;
@@ -2436,6 +2832,7 @@ Outbound.VLESSSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        json = Outbound.flatServer(json);
         if (ObjectUtil.isEmpty(json.address) || ObjectUtil.isEmpty(json.port)) return new Outbound.VLESSSettings();
         return new Outbound.VLESSSettings(
             json.address,
@@ -2456,7 +2853,8 @@ Outbound.VLESSSettings = class extends CommonClass {
             port: this.port,
             id: this.id,
             flow: this.flow,
-            encryption: this.encryption,
+            // Xray-core refuses a VLESS outbound without it
+            encryption: ObjectUtil.isEmpty(this.encryption) ? 'none' : this.encryption,
         };
         if (!ObjectUtil.isEmpty(this.reverseTag)) {
             const reverseSniffing = this.reverseSniffing ? this.reverseSniffing.toJson() : {};
@@ -2486,58 +2884,47 @@ Outbound.TrojanSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
-        if (ObjectUtil.isArrEmpty(json.servers)) return new Outbound.TrojanSettings();
+        const server = Outbound.flatServer(json);
         return new Outbound.TrojanSettings(
-            json.servers[0].address,
-            json.servers[0].port,
-            json.servers[0].password,
+            server.address,
+            server.port,
+            server.password,
         );
     }
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                password: this.password,
-            }],
+            address: this.address,
+            port: this.port,
+            password: this.password,
         };
     }
 };
 Outbound.ShadowsocksSettings = class extends CommonClass {
-    constructor(address, port, password, method, uot, UoTVersion) {
+    constructor(address, port, password, method) {
         super();
         this.address = address;
         this.port = port;
         this.password = password;
         this.method = method;
-        this.uot = uot;
-        this.UoTVersion = UoTVersion;
     }
 
     static fromJson(json = {}) {
-        let servers = json.servers;
-        if (ObjectUtil.isArrEmpty(servers)) servers = [{}];
+        const server = Outbound.flatServer(json);
         return new Outbound.ShadowsocksSettings(
-            servers[0].address,
-            servers[0].port,
-            servers[0].password,
-            servers[0].method,
-            servers[0].uot,
-            servers[0].UoTVersion,
+            server.address,
+            server.port,
+            server.password,
+            server.method,
         );
     }
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                password: this.password,
-                method: this.method,
-                uot: this.uot,
-                UoTVersion: this.UoTVersion,
-            }],
+            address: this.address,
+            port: this.port,
+            password: this.password,
+            method: this.method,
         };
     }
 };
@@ -2552,53 +2939,61 @@ Outbound.SocksSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
-        let servers = json.servers;
-        if (ObjectUtil.isArrEmpty(servers)) servers = [{ users: [{}] }];
+        const server = Outbound.flatServer(json);
         return new Outbound.SocksSettings(
-            servers[0].address,
-            servers[0].port,
-            ObjectUtil.isArrEmpty(servers[0].users) ? '' : servers[0].users[0].user,
-            ObjectUtil.isArrEmpty(servers[0].users) ? '' : servers[0].users[0].pass,
+            server.address,
+            server.port,
+            server.user ?? '',
+            server.pass ?? '',
         );
     }
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                users: ObjectUtil.isEmpty(this.user) ? [] : [{ user: this.user, pass: this.pass }],
-            }],
+            address: this.address,
+            port: this.port,
+            user: ObjectUtil.isEmpty(this.user) ? undefined : this.user,
+            pass: ObjectUtil.isEmpty(this.user) ? undefined : this.pass,
         };
     }
 };
 Outbound.HttpSettings = class extends CommonClass {
-    constructor(address, port, user, pass) {
+    constructor(address, port, user, pass, headers = []) {
         super();
         this.address = address;
         this.port = port;
         this.user = user;
         this.pass = pass;
+        // sent with every CONNECT request
+        this.headers = headers;
+    }
+
+    addHeader(name = '', value = '') {
+        this.headers.push({ name, value });
+    }
+
+    removeHeader(index) {
+        this.headers.splice(index, 1);
     }
 
     static fromJson(json = {}) {
-        let servers = json.servers;
-        if (ObjectUtil.isArrEmpty(servers)) servers = [{ users: [{}] }];
+        const server = Outbound.flatServer(json);
         return new Outbound.HttpSettings(
-            servers[0].address,
-            servers[0].port,
-            ObjectUtil.isArrEmpty(servers[0].users) ? '' : servers[0].users[0].user,
-            ObjectUtil.isArrEmpty(servers[0].users) ? '' : servers[0].users[0].pass,
+            server.address,
+            server.port,
+            server.user ?? '',
+            server.pass ?? '',
+            RequestHeaders.fromJson(json.headers),
         );
     }
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                users: ObjectUtil.isEmpty(this.user) ? [] : [{ user: this.user, pass: this.pass }],
-            }],
+            address: this.address,
+            port: this.port,
+            user: ObjectUtil.isEmpty(this.user) ? undefined : this.user,
+            pass: ObjectUtil.isEmpty(this.user) ? undefined : this.pass,
+            headers: RequestHeaders.toJson(this.headers),
         };
     }
 };
@@ -2608,7 +3003,6 @@ Outbound.WireguardSettings = class extends CommonClass {
         mtu = 1420,
         secretKey = '',
         address = [''],
-        workers = 2,
         remoteDNS = '',
         reserved = '',
         peers = [new Outbound.WireguardSettings.Peer()],
@@ -2619,7 +3013,6 @@ Outbound.WireguardSettings = class extends CommonClass {
         this.secretKey = secretKey;
         this.pubKey = secretKey.length>0 ? Wireguard.generateKeypair(secretKey).publicKey : '';
         this.address = address instanceof Array ? address.join(',') : address;
-        this.workers = workers;
         this.remoteDNS = remoteDNS instanceof Array ? remoteDNS.join(',') : remoteDNS;
         this.reserved = reserved instanceof Array ? reserved.join(',') : reserved;
         this.peers = peers;
@@ -2639,7 +3032,6 @@ Outbound.WireguardSettings = class extends CommonClass {
             json.mtu,
             json.secretKey,
             json.address,
-            json.workers,
             json.remoteDNS,
             json.reserved,
             json.peers.map(peer => Outbound.WireguardSettings.Peer.fromJson(peer)),
@@ -2651,8 +3043,7 @@ Outbound.WireguardSettings = class extends CommonClass {
         return {
             mtu: this.mtu ?? undefined,
             secretKey: this.secretKey,
-            address: this.address ? this.address.split(",") : [],
-            workers: this.workers ?? undefined,
+            address: this.address ? this.address.split(",").map(a => a.trim()).filter(Boolean) : [],
             remoteDNS: this.remoteDNS ? this.remoteDNS.split(',').map(s => s.trim()).filter(Boolean) : undefined,
             reserved: this.reserved ? this.reserved.split(",").map(Number) : undefined,
             peers: Outbound.WireguardSettings.Peer.toJsonArray(this.peers),

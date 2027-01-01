@@ -205,6 +205,8 @@
 "copyLink" = "Copy URL"
 "exportInbound" = "Export Inbound"
 "importInbound" = "Import an Inbound"
+"extraPorts" = "Extra Ports"
+"extraPortsDesc" = "More ports or ranges the inbound listens on, comma separated, such as a Hysteria port hopping range. Links keep the port above."
 
 [pages.routingRules]
 "title" = "Routing"
@@ -219,7 +221,7 @@
 "obtain" = "Failed to load routing rules"
 
 [pages.outbounds]
-"finalRules" = "Final Rules"
+"firewall" = "Firewall"
 "action" = "Action"
 "blockDelay" = "Block Delay (s)"
 "title" = "Outbounds"
@@ -238,16 +240,12 @@
 "testing" = "Testing..."
 "testSuccess" = "Reachable"
 "testFailed" = "Unreachable"
-"strategy" = "Strategy"
 "redirect" = "Redirect"
 "fragment" = "Fragment"
 "packets" = "Packets"
 "length" = "Length"
 "interval" = "Interval"
-"noises" = "Noises"
 "responseType" = "Response Type"
-"nonIPQueries" = "non-IP queries"
-"blockTypes" = "Block Types"
 "inboundTag" = "Inbound Tag"
 "version" = "Version"
 "uploadSpeed" = "Upload Speed"
@@ -277,10 +275,18 @@
 "concurrency" = "Concurrency"
 "xudpConcurrency" = "xudp Concurrency"
 "xudpUDP443" = "xudp UDP 443"
+"maxReuseTimes" = "Max Reuse Times"
+"xudpMaxReuseTimes" = "xudp Max Reuse Times"
+"maxReuseTimesDesc" = "How many connections one multiplexed connection serves before a new one is opened. 0 is the default of the core, 1024."
 "pinnedSha256" = "Enter SHA256 fingerprints (base64)"
 "obtain" = "Failed to load outbounds"
 "customResponseData" = "Custom Response"
 "customResponseDataDesc" = "Base64 of the bytes written back before the connection is closed, e.g. a raw HTTP response"
+"dnsRules" = "Rules"
+"dnsAction" = "Action"
+"dnsQType" = "Query Types"
+"dnsRCode" = "Response Code"
+"blockLogLevel" = "Log Level"
 
 [pages.client]
 "add" = "Add Client"
@@ -355,6 +361,10 @@
 "downloadSettingsDesc" = "XHTTP upstream/downstream separation. When enabled, the JSON below is shared with clients via \"extra.downloadSettings\". Must be a full streamSettings object (address, port, network, security, tlsSettings/realitySettings, xhttpSettings, sockopt). The inner xhttpSettings.path MUST match the upload path."
 "downloadJSON" = "Download JSON"
 "hostHeaderForbidden" = "\"Host\" header is not allowed here; use the Host field above."
+"sessionIDTable" = "Session ID Table"
+"sessionIDLength" = "Session ID Length"
+"h2Params" = "HTTP/2 Parameters"
+"h2ParamsDesc" = "The server's HTTP/2 settings as JSON, the fields of Go's http.HTTP2Config; times are in nanoseconds"
 
 [pages.inbounds.stream.tls]
 "sni" = "SNI"
@@ -364,15 +374,16 @@
 "uTLS" = "uTLS"
 "allowInsecure" = "Allow Insecure"
 "rejectUnknownSni" = "Reject Unknown SNI"
-"disableSystemRoot" = "Disable System Root"
 "sessionResumption" = "Session Resumption"
 "ocspStapling" = "OCSP stapling"
 "echKey" = "ECH key"
 "echConfig" = "ECH config"
-"echForceQuery" = "ECH force query"
 "curvePreferences" = "Curve Preferences"
 "masterKeyLog" = "Master Key Log"
 "echSockopt" = "ECH Sockopt"
+"usage" = "Usage"
+"oneTimeLoading" = "One-Time Loading"
+"buildChain" = "Build Chain"
 
 [pages.inbounds.stream.reality]
 "show" = "Show"
@@ -388,6 +399,9 @@
 "afterBytes" = "After Bytes"
 "bytesPerSec" = "Bytes Per Sec"
 "burstBytesPerSec" = "Burst Bytes Per Sec"
+"minClientVer" = "Min Client Version"
+"maxClientVer" = "Max Client Version"
+"maxTimeDiff" = "Max Time Difference (ms)"
 
 [pages.inbounds.stream.sockopt]
 "sockopt" = "Sockopt"
@@ -413,15 +427,23 @@
 "dialerProxy" = "Dialer Proxy"
 "interfaceName" = "Interface Name"
 "trustedXForwardedFor" = "Trusted X-Forwarded-For"
+"tcpFastOpen" = "TCP Fast Open"
 
 [pages.inbounds.stream.sniffing]
 "metadataOnly" = "Metadata Only"
 "routeOnly" = "Route Only"
+"ipsExcluded" = "Excluded IPs"
+"domainsExcluded" = "Excluded Domains"
 
 [pages.inbounds.stream.grpc]
 "serviceName" = "Service Name"
 "authority" = "Authority"
 "multiMode" = "Multi Mode"
+"userAgent" = "User Agent"
+"idleTimeout" = "Idle Timeout (s)"
+"healthCheckTimeout" = "Health Check Timeout (s)"
+"permitWithoutStream" = "Keepalive Without Streams"
+"initialWindowsSize" = "Initial Window Size"
 
 [pages.inbounds.stream.kcp]
 "tti" = "TTI (ms)"
@@ -474,6 +496,9 @@
 "recordTypes" = "Record Types"
 "recordTypesDesc" = "Leave empty for the default: TXT on the client, A, CNAME, TXT and AAAA on the server."
 "edns0" = "EDNS0"
+"alphabet" = "Alphabet"
+"alphabetDesc" = "32 different letters or digits that carry the data in the queried names. Some firewalls, such as the one in Iran, cut UDP/53 when the names look like base32, which is the default; the icon makes one that does not. Both ends need the same alphabet and Xray v26.12.22 or later."
+"alphabetInvalid" = "Use 32 different letters or digits"
 "extraPoll" = "Extra Poll"
 "dgram" = "Unprivileged ICMP (DGRAM)"
 "ips" = "IPs"
@@ -492,6 +517,7 @@
 "filterAllowed" = "Allowed Source IPs"
 "filterBlocked" = "Blocked Source IPs"
 "filterDesc" = "Only these source IPs reach the inbound: IPs, CIDRs or geoip: lists. With both lists a source must be allowed and not blocked. It only acts on the server and is not shared with clients."
+"wireguardDesc" = "Standard WireGuard clients cannot connect while UDP masks are set: the client needs the same masks, as in an Xray WireGuard outbound."
 "noisePacketDesc" = "Array: comma-separated byte values, e.g. 22,3,1"
 "content" = "Content"
 "fixed" = "Fixed"
@@ -504,6 +530,14 @@
 "portMappingTimeout" = "Mapping Timeout (s)"
 "portMappingLifetime" = "Mapping Lifetime (s)"
 "realmTlsDesc" = "Optional TLS settings for the rendezvous server, in JSON like tlsSettings"
+"turnServers" = "TURN Servers"
+"turnServersDesc" = "Relays that carry this outbound's UDP, tried in order. Only TURN over UDP works; without a port 3478 is used. The relay has to be able to reach the server."
+"turnTimeout" = "Request Timeout (ms)"
+"turnLifetime" = "Allocation Lifetime (s)"
+"turnIdle" = "Idle Timeout (s)"
+"turnNoChannelBind" = "No Channel Bind"
+"turnNoChannelBindDesc" = "Wraps every packet in Send/Data indications, for relays whose channel binding does not work. Costs more overhead per packet."
+"proxyProtocolDesc" = "Sends the address of the connecting client ahead of every TCP connection, for a server that expects the PROXY protocol. Keep it last in the list, so that the header is the first thing on the wire."
 "mkcpHeader" = "Header"
 "mkcpPasswordDesc" = "Set it to encrypt with AES-128-GCM; leave it empty for the original mKCP format"
 "xmcProfiles" = "Minecraft Profiles"
@@ -512,6 +546,13 @@
 "xmcHostnameDesc" = "The server address the client puts in its Minecraft handshake; empty uses the real one"
 "bbrProfile" = "BBR Profile"
 "bbrProfileDesc" = "Preset for BBR, used whenever BBR controls congestion: with bbr, with brutal when it falls back to BBR, and by default on XHTTP/3"
+"reuse" = "Reuse"
+"transform" = "Transform"
+"capture" = "Capture as"
+"mode" = "Mode"
+"packetSize" = "Packet Size"
+"lengths" = "Lengths"
+"delays" = "Delays"
 
 [pages.inbounds.stream.hysteria]
 "authPassword" = "Auth Password"
@@ -528,8 +569,8 @@
 
 [pages.inbounds.stream.xdrive]
 "service" = "Storage Service"
-"serviceDesc" = "Both ends exchange data through this storage and must use the same service and folder. The credentials sit on the client, so use it for self-hosted setups only, and enable mux on the outbound"
-"requirements" = "XDRIVE only works with VLESS encryption (decryption on the inbound, encryption on the outbound), without flow, and with mux enabled on the outbound."
+"serviceDesc" = "Both ends exchange data through this storage and must use the same service and folder. The credentials sit on the client, so use it for self-hosted setups only"
+"requirements" = "XDRIVE only works with VLESS encryption (decryption on the inbound, encryption on the outbound) and without flow. Both ends need the same Xray version: v26.12.22 can not talk to older ones."
 "remoteFolder" = "Remote Folder"
 "remoteFolderDesc" = "Google Drive: the folder ID. Local: a directory path. Template: available as {folder}"
 "secrets" = "Secrets"
@@ -544,6 +585,13 @@
 "eagerWindowMs" = "Eager Window (ms)"
 "holeTimeoutMs" = "Hole Timeout (ms)"
 "sessionTtlSeconds" = "Session TTL (s)"
+"serviceConnection" = "Connection to the service"
+"frontAddress" = "Dial address"
+"frontPort" = "Dial port"
+"s3Endpoint" = "Endpoint"
+"s3Region" = "Signing Region"
+"s3Bucket" = "Bucket"
+"s3PathStyle" = "Path-Style Addressing"
 
 [pages.inbounds.masque]
 "address" = "Tunnel Addresses"
@@ -557,17 +605,13 @@
 "xVer" = "xVer"
 "visionPreConnect" = "Vision Pre-Connect"
 "visionSeed" = "Vision Seed"
-"udpOverTCP" = "UDP over TCP"
 "followRedirect" = "Follow Redirect"
 "allowTransparent" = "Allow Transparent"
-"ivCheck" = "IV Check"
 "noKernelTun" = "No Kernel Tun"
 "peers" = "Peers"
 "keepAlive" = "Keep Alive"
-"workers" = "Workers"
 
 [pages.xray.rule]
-"domainMatcher" = "Domain Matcher"
 "attributes" = "Attributes"
 "inboundTags" = "Inbound Tags"
 "outboundTag" = "Outbound Tag"
@@ -749,6 +793,8 @@
 "edit" = "Edit Rule"
 "useComma" = "Comma-separated items"
 "balancer" = "Balancer"
+"process" = "Process"
+"webhookDedup" = "Webhook Deduplication (s)"
 
 [pages.xray.outbound]
 "addOutbound" = "Add Outbound"
@@ -806,7 +852,7 @@
 "autoSystemDnsToGateway" = "System DNS to Gateway"
 "autoSystemDnsToGatewayDesc" = "Linux only: points the system DNS at the TUN gateway address. Needs a gateway"
 "autoSystemWfpBlockLeak" = "Block Leaks (WFP)"
-"autoSystemWfpBlockLeakDesc" = "Windows only, needs System Routes: \"dns\" lets DNS only through the TUN (needs DNS), \"misconfigtun\" blocks the IP version that has no route to the TUN"
+"autoSystemWfpBlockLeakDesc" = "Windows only, needs System Routes: lets these through the TUN only. \"dns\" (needs DNS) and \"windnsclient\" for DNS, \"all\" or \"allexceptlan\", \"icmp\", \"tcp\" or \"udp\" with a port or range such as \"tcp/853\", ports alone such as \"53\", and a CIDR in front of any such as \"1.1.1.0/24:53\"; \"misconfigtun\" blocks the IP version that has no route to the TUN"
 
 [pages.xray.metrics]
 "title" = "Metrics"
@@ -834,6 +880,22 @@
 "hosts" = "Hosts"
 "hostsDesc" = "Map a domain to static IPs or another domain (comma-separated)."
 "addHost" = "Add Host"
+"clientIp" = "Client IP"
+"clientIpDesc" = "Sent to DNS servers as the EDNS client subnet"
+"disableCache" = "Disable Cache"
+"disableCacheDesc" = "Query every time instead of answering from the cache"
+"serveStale" = "Serve Stale"
+"serveStaleDesc" = "Answer from expired cache entries while refreshing them"
+"serveExpiredTTL" = "Expired TTL"
+"serveExpiredTTLDesc" = "Seconds an expired entry may still be served; 0 for no limit"
+"useSystemHosts" = "Use System Hosts"
+"useSystemHostsDesc" = "Also answer from the system hosts file"
+"disableFallback" = "Disable Fallback"
+"disableFallbackDesc" = "Do not ask the other servers when the matched ones fail"
+"disableFallbackIfMatch" = "Disable Fallback If Matched"
+"disableFallbackIfMatchDesc" = "Do not fall back once a domain matched a server"
+"enableParallelQuery" = "Parallel Query"
+"enableParallelQueryDesc" = "Ask the servers at the same time and take the first answer"
 
 [pages.xray.fakedns]
 "add" = "Add Fake DNS"

@@ -1,9 +1,14 @@
 package xray
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/infra/conf"
+	"github.com/xtls/xray-core/transport/internet"
 )
 
 func streamFrom(t *testing.T, raw string) map[string]any {
@@ -41,7 +46,7 @@ func TestTakeUDPHopWithoutHop(t *testing.T) {
 	}
 }
 
-func TestMoveUDPHopToMaskPutsMaskFirst(t *testing.T) {
+func TestMoveUDPHopToMaskPutsMaskLast(t *testing.T) {
 	stream := streamFrom(t, `{"finalmask":{
 		"udp":[{"type":"salamander","settings":{"password":"x"}}],
 		"quicParams":{"congestion":"bbr","udpHop":{"ports":"20000-50000","interval":"5-10"}}}}`)
@@ -50,11 +55,86 @@ func TestMoveUDPHopToMaskPutsMaskFirst(t *testing.T) {
 	}
 	want := streamFrom(t, `{"finalmask":{
 		"udp":[
-			{"type":"udphop","settings":{"mode":"intervalLocal,intervalRemote","remotePorts":"20000-50000","interval":"5-10"}},
-			{"type":"salamander","settings":{"password":"x"}}],
+			{"type":"salamander","settings":{"password":"x"}},
+			{"type":"udphop","settings":{"mode":"intervalLocal,intervalRemote","remotePorts":"20000-50000","interval":"5-10"}}],
 		"quicParams":{"congestion":"bbr"}}}`)
 	if !reflect.DeepEqual(stream, want) {
 		t.Fatalf("got %v, want %v", stream, want)
+	}
+}
+
+func TestSortUDPMasks(t *testing.T) {
+	stream := streamFrom(t, `{"finalmask":{"udp":[
+		{"type":"udphop","settings":{"remotePorts":"443"}},
+		{"type":"realm","settings":{"stunServers":["stun.example.com:3478"]}},
+		{"type":"salamander","settings":{"password":"x"}},
+		{"type":"noise","settings":{"reset":5}}]}}`)
+	if !SortUDPMasks(stream) {
+		t.Fatal("reported no change")
+	}
+	want := streamFrom(t, `{"finalmask":{"udp":[
+		{"type":"salamander","settings":{"password":"x"}},
+		{"type":"noise","settings":{"reset":5}},
+		{"type":"realm","settings":{"stunServers":["stun.example.com:3478"]}},
+		{"type":"udphop","settings":{"remotePorts":"443"}}]}}`)
+	if !reflect.DeepEqual(stream, want) {
+		t.Fatalf("got %v, want %v", stream, want)
+	}
+	if SortUDPMasks(stream) {
+		t.Fatal("reported a change on masks already in order")
+	}
+
+	xdns := streamFrom(t, `{"finalmask":{"udp":[
+		{"type":"xdns","settings":{"domains":[{"names":["t.example.com"]}]}},
+		{"type":"salamander","settings":{"password":"x"}}]}}`)
+	SortUDPMasks(xdns)
+	if first := xdns["finalmask"].(map[string]any)["udp"].([]any)[0].(map[string]any)["type"]; first != "salamander" {
+		t.Fatalf("xDNS was not moved behind salamander: %v", xdns)
+	}
+	turn := streamFrom(t, `{"finalmask":{"udp":[
+		{"type":"turn","settings":{"servers":[{"server":"127.0.0.1","username":"u","password":"p"}]}},
+		{"type":"noise","settings":{}}]}}`)
+	SortUDPMasks(turn)
+	if last := turn["finalmask"].(map[string]any)["udp"].([]any)[1].(map[string]any)["type"]; last != "turn" {
+		t.Fatalf("TURN was not moved last: %v", turn)
+	}
+	if SortUDPMasks(streamFrom(t, `{"network":"tcp"}`)) {
+		t.Fatal("reported a change without masks")
+	}
+}
+
+// The order has to be one the core itself accepts: it reverses the list and
+// refuses a socket mask anywhere but at what was the end of it.
+func TestSortedUDPMasksDialInCore(t *testing.T) {
+	stream := streamFrom(t, `{"network":"kcp","finalmask":{"udp":[
+		{"type":"udphop","settings":{"mode":"intervalLocal,intervalRemote","remotePorts":"40000-40010"}},
+		{"type":"salamander","settings":{"password":"abcdefgh"}}]}}`)
+	dial := func() error {
+		raw, _ := json.Marshal(stream)
+		var config conf.StreamConfig
+		if err := json.Unmarshal(raw, &config); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		built, err := config.Build()
+		if err != nil {
+			t.Fatalf("build: %v", err)
+		}
+		memory, err := internet.ToMemoryStreamConfig(built)
+		if err != nil {
+			t.Fatalf("memory config: %v", err)
+		}
+		conn, err := memory.FinalMask.DialUDP(context.Background(), net.UDPDestination(net.LocalHostIP, 40000))
+		if conn != nil {
+			conn.Close()
+		}
+		return err
+	}
+	if dial() == nil {
+		t.Fatal("the core accepted udphop in front of salamander; the order rule changed")
+	}
+	SortUDPMasks(stream)
+	if err := dial(); err != nil {
+		t.Fatalf("the core refused the sorted masks: %v", err)
 	}
 }
 
@@ -128,19 +208,25 @@ func TestUpgradeXDNSMasksKeepsNewSchema(t *testing.T) {
 	}
 }
 
-func TestDropFilterMasks(t *testing.T) {
+func TestDropServerMasks(t *testing.T) {
 	stream := streamFrom(t, `{"finalmask":{
-		"tcp":[{"type":"filter","settings":{"allowedSourceIPs":["10.0.0.0/8"]}}],
+		"tcp":[{"type":"filter","settings":{"allowedSourceIPs":["10.0.0.0/8"]}},{"type":"proxy-protocol"}],
 		"udp":[{"type":"filter"},{"type":"salamander","settings":{"password":"x"}}],
 		"quicParams":{"congestion":"bbr"}}}`)
-	DropFilterMasks(stream)
+	DropServerMasks(stream)
 	want := streamFrom(t, `{"finalmask":{"udp":[{"type":"salamander","settings":{"password":"x"}}],"quicParams":{"congestion":"bbr"}}}`)
 	if !reflect.DeepEqual(stream, want) {
 		t.Fatalf("got %v, want %v", stream, want)
 	}
 
+	xmc := streamFrom(t, `{"finalmask":{"tcp":[{"type":"xmc","settings":{"yggdrasil":{"api":"https://a.example","allow":[{"uuid":"u"}]}}}]}}`)
+	DropServerMasks(xmc)
+	if !reflect.DeepEqual(xmc, streamFrom(t, `{"finalmask":{"tcp":[{"type":"xmc","settings":{"yggdrasil":{"api":"https://a.example"}}}]}}`)) {
+		t.Fatalf("the allowed players were shared: %v", xmc)
+	}
+
 	only := streamFrom(t, `{"network":"tcp","finalmask":{"tcp":[{"type":"filter"}]}}`)
-	DropFilterMasks(only)
+	DropServerMasks(only)
 	if !reflect.DeepEqual(only, streamFrom(t, `{"network":"tcp"}`)) {
 		t.Fatalf("an empty finalmask was left behind: %v", only)
 	}
